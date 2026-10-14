@@ -164,6 +164,46 @@ public class MirrorService extends Service {
         return sActiveEngine;
     }
 
+    // ------------------------------------------------------------------
+    // T2 测试：结果自报
+    // 本车投屏只能在 U 盘模式下进行，而 U 盘模式下【没有 adb】，
+    // 所以结果必须能从车机上直接拿走。同时走三条通道：
+    //   1) App 界面（状态广播 → 引擎状态行 + 诊断区）
+    //   2) 仪表盘占位文字（Presentation）—— 失败时投屏没画面，用户就能看到结论
+    //   3) 落盘到外部目录（文件管理器可读，无需 root/adb）：
+    //        /sdcard/Android/data/com.driver.clustermirror.rs/files/diagnostic-reports/t2_result.txt
+    // ------------------------------------------------------------------
+    private static volatile String sT2Result = "";
+
+    /** 供 UI 读取的 T2 阶段性结论（空串表示还没结论）。 */
+    public static String getT2Result() {
+        return sT2Result;
+    }
+
+    /** T2：上报阶段性结论。 */
+    private void reportT2(String result) {
+        sT2Result = result;
+        updateStatus(result);                       // → 仪表盘占位文字 + 诊断日志
+        DiagnosticLog.append("[T2-结论] " + result);  // → 便于 collect 脚本抓取
+        Intent it = new Intent(ACTION_STATUS);      // → 通知 App 界面刷新
+        it.putExtra(EXTRA_RUNNING, sRunning);
+        it.putExtra(EXTRA_ENGINE_ACTIVE, sActiveEngine);
+        try { sendBroadcast(it); } catch (Throwable ignore) {}
+        try {
+            java.io.File dir = new java.io.File(getExternalFilesDir(null), "diagnostic-reports");
+            if (!dir.exists()) dir.mkdirs();
+            java.io.FileOutputStream fos =
+                    new java.io.FileOutputStream(new java.io.File(dir, "t2_result.txt"), false);
+            String body = "ClusterMirror T2 测试结果\n"
+                    + "=======================\n" + result + "\n\n"
+                    + "===== 完整诊断日志 =====\n" + DiagnosticLog.dump();
+            fos.write(body.getBytes("UTF-8"));
+            fos.flush();
+            fos.close();
+        } catch (Throwable ignore) {
+        }
+    }
+
     /** 供 UI 启动。engine: direct / media_projection */
     public static void start(Context context, String engine, int resultCode, Intent data) {
         Intent it = new Intent(context, MirrorService.class)
@@ -739,15 +779,15 @@ public class MirrorService extends Service {
      *  若 5 秒内无任何帧回调，自动回退普通 AUTO_MIRROR 再试一次，并在日志里明确标注结果。 */
     private boolean tryStartDirect() {
         if (AppPrefs.hasSecureCapturePermission(this)) {
-            DiagnosticLog.append("[T2] 已持有 CAPTURE_SECURE_VIDEO_OUTPUT → 先试安全虚拟显示(FLAG_SECURE)");
+            reportT2("T2 前置通过：已持有 CAPTURE_SECURE_VIDEO_OUTPUT，开始尝试安全虚拟显示");
             if (startDirectInternal(DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR
                     | DisplayManager.VIRTUAL_DISPLAY_FLAG_SECURE, true)) {
                 return true;
             }
             DiagnosticLog.append("[T2] 安全虚拟显示创建失败 → 回退普通 AUTO_MIRROR");
         } else {
-            DiagnosticLog.append("[T2] 未持有 CAPTURE_SECURE_VIDEO_OUTPUT（检查 priv-app 安装 + 白名单 XML）"
-                    + " → 只能走普通 AUTO_MIRROR");
+            reportT2("❌ T2 失败(前置)：未持有 CAPTURE_SECURE_VIDEO_OUTPUT —— 请确认 priv-app 已装 + 白名单 XML 已写 + 已重启");
+            DiagnosticLog.append("[T2] 未持有 CAPTURE_SECURE_VIDEO_OUTPUT → 只能走普通 AUTO_MIRROR");
         }
         return startDirectInternal(DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, false);
     }
@@ -766,7 +806,7 @@ public class MirrorService extends Service {
             String mode = secure ? "安全虚拟显示(FLAG_SECURE)" : "普通 AUTO_MIRROR";
             DiagnosticLog.append("[T2] 直连镜像已启动[" + mode + "] -> " + sTargetSummary
                     + " " + mMirrorW + "x" + mMirrorH);
-            updateStatus("直连镜像[" + mode + "]已启动，" + mMirrorW + "x" + mMirrorH + "，等待主屏画面...");
+            reportT2("T2 进行中：已启动[" + mode + "]，等待主屏画面…（最多等 5 秒）");
             Log.d(TAG, "direct mirror started (" + mode + ") -> display " + sTargetSummary);
             if (secure) armDirectSecuralFallback();
             return true;
@@ -799,6 +839,8 @@ public class MirrorService extends Service {
             public void run() {
                 if (mImageCallbackLogged || !mDirectSecureMode) return; // 已出帧或已切换，不用回退
                 DiagnosticLog.append("[T2] 安全虚拟显示 5 秒内无任何帧回调 → 判定不可用，回退普通 AUTO_MIRROR");
+                reportT2("❌ T2 失败：安全虚拟显示 5 秒内无任何帧 → 已回退普通 AUTO_MIRROR"
+                        + "（说明 VIRTUAL_DISPLAY_FLAG_SECURE 在本车不起作用）");
                 teardownDirect();
                 startDirectInternal(DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, false);
             }
@@ -909,7 +951,7 @@ public class MirrorService extends Service {
             mImageCallbackLogged = true;
             String mode = mDirectSecureMode ? "安全虚拟显示(FLAG_SECURE)" : "普通 AUTO_MIRROR";
             DiagnosticLog.append("[T2] 收到首帧回调，模式=" + mode + "（虚拟显示有输出，渲染线程）");
-            updateStatus("收到主屏帧[" + mode + "]，开始绘制...");
+            updateStatus("[" + mode + "] 已收到首帧，正在检测画面内容…");
         }
         long now = SystemClock.uptimeMillis();
         if (now - mLastFrameRenderMs < FRAME_INTERVAL_MS) return;
@@ -1039,6 +1081,14 @@ public class MirrorService extends Service {
         }
         DiagnosticLog.append("[帧检测] 采样=" + total + " 平均亮度=" + avgLum
                 + " 黑色占比=" + blackPct + "% 判定=" + verdict);
+        // T2：首帧内容检测就是最终判定 —— 有帧不等于有内容，必须看这里。
+        if (mFrameSeq == 1) {
+            String mode = mDirectSecureMode ? "安全虚拟显示(FLAG_SECURE)" : "普通 AUTO_MIRROR";
+            boolean black = (avgLum < 8 && blackPct > 90);
+            reportT2(black
+                    ? "❌ T2 失败：[" + mode + "] 有帧但画面全黑（平均亮度=" + avgLum + "，黑占比=" + blackPct + "%）"
+                    : "✅ T2 成功：[" + mode + "] 画面有内容（平均亮度=" + avgLum + "，黑占比=" + blackPct + "%）");
+        }
     }
 
     private void stopEngine() {

@@ -174,31 +174,39 @@ echo      建议先选 A 把 T2 测完，图标的事等 T2 结论出来再定�
 :SKIP_ICON
 echo.
 echo   ------------------------------------------------------
-echo   下一步：启动 App，点「开始投屏」，观察仪表盘。
-echo   判定标准（诊断日志里会明确写 [T2] 开头的行）：
-echo     [T2] 已持有 CAPTURE_SECURE_VIDEO_OUTPUT → 先试安全虚拟显示(FLAG_SECURE)
-echo     [T2] 直连镜像已启动[安全虚拟显示(FLAG_SECURE)]
-echo     [T2] 收到首帧回调，模式=安全虚拟显示(FLAG_SECURE)   ← 出现这行 = T2 成功
-echo     [T2] 安全虚拟显示 5 秒内无任何帧回调 → 判定不可用   ← 出现这行 = T2 失败
+echo   下一步很关键：先启动 App，然后【车机切到 U 盘模式】去点开始投屏。
+echo   ⚠️ 本车投屏只能在 U 盘模式下进行，而 U 盘模式下【没有 adb】。
 echo   ------------------------------------------------------
 echo %PWD_TXT%| %ADB% shell "getprop init.svc.clustermirror" 2>nul > "%TMPF%\svc.txt"
-echo   守护进程状态（应为空/stopped，表示已无守护进程）：
+echo   守护进程状态（应为空或 stopped，表示已无守护进程）：
 type "%TMPF%\svc.txt"
 echo.
 echo   正在启动 App...
 echo %PWD_TXT%| %ADB% shell "am start -n %PKG%/.MainActivity" 2>nul
 echo.
-echo   请在车机上点「开始投屏」，等待 10 秒，然后按任意键拉取诊断日志。
-pause >nul
-
-echo %PWD_TXT%| %ADB% shell "cat /data/data/%PKG%/files/diagnostic-reports/clustermirror_diag_live.txt" 2>nul > "%TMPF%\diag.txt"
+echo ============================================================
+echo   接下来在车机上操作（不需要电脑）：
+echo ============================================================
+echo    1) 确认 App 已打开。诊断区第一行应显示：
+echo         【T2 测试结论】T2 前置通过：已持有 CAPTURE_SECURE_VIDEO_OUTPUT...
+echo       并确认这一行：
+echo         安全虚拟显示权限(CAPTURE_SECURE_VIDEO_OUTPUT)：已授予 ✅
+echo       若是「未授予 ❌」→ 不用往下做了，直接把 App 界面截图发我。
 echo.
-echo ---- 诊断日志（只显示 [T2] 标记行） ----
-findstr /c:"[T2]" "%TMPF%\diag.txt"
-echo --------------------------------------
+echo    2) 拔掉数据线，把车机切到【U 盘模式】
 echo.
-echo   完整日志已保存到： %TMPF%\diag.txt
-echo   请把这个文件发我，我按结果定方案。
+echo    3) 打开「仪表盘投屏RS」，点【开始投屏】
+echo.
+echo    4) 等 5~10 秒，看仪表盘：
+echo         - 出画面     → T2 成功
+echo         - 还是占位文字 → 占位文字会直接写出结论（✅/❌ 开头），
+echo                         App 状态栏也会同步显示同一句话
+echo.
+echo    5) 记下结论后，把车机切回【adb 模式】、插上数据线，
+echo       双击 deploy\collect_t2_log.bat —— 自动取回结果与完整日志。
+echo.
+echo   另外：结论已自动落盘，U 盘模式下可用车机文件管理器直接打开：
+echo     /sdcard/Android/data/%PKG%/files/diagnostic-reports/t2_result.txt
 echo.
 pause
 goto :EOF

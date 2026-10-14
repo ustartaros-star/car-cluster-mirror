@@ -365,11 +365,23 @@ public class MainActivity extends Activity {
         else if (running && "root_capture".equals(engine)) engineLabel = getString(R.string.engine_root);
         else engineLabel = getString(R.string.status_idle);
         mEngineStatus.setText(getString(R.string.engine_active) + "：" + engineLabel);
+
+        // T2 测试：把阶段性结论直接显示在界面上。
+        // 本车投屏只能在 U 盘模式下进行，而那时没有 adb，界面是唯一能当场看到结果的通道。
+        String t2 = MirrorService.getT2Result();
+        if (t2 != null && t2.length() > 0) {
+            mEngineStatus.setText(t2);
+            if (t2.startsWith("✅")) mEngineStatus.setTextColor(0xFF1E8E3E);
+            else if (t2.startsWith("❌")) mEngineStatus.setTextColor(0xFFE0483E);
+            else mEngineStatus.setTextColor(0xFF8A6D00);
+        }
     }
 
     private void refreshDisplays() {
         StringBuilder sb = new StringBuilder();
         sb.append("版本: ").append(versionName()).append("\n");
+        String t2 = MirrorService.getT2Result();
+        sb.append("【T2 测试结论】").append(t2 == null || t2.length() == 0 ? "（还没开始）" : t2).append("\n\n");
         sb.append(DisplayHelper.listDisplays(this)).append("\n\n");
         sb.append("直连镜像权限(CAPTURE_VIDEO_OUTPUT)：")
                 .append(AppPrefs.hasCapturePermission(this) ? "已授予(priv-app)" : "未授予(普通安装，投屏走媒体投影截屏)")
