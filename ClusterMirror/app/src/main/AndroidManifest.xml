@@ -6,6 +6,11 @@
          需以 priv-app 安装(root + adb 推到 /system/priv-app)才能获得 -->
     <uses-permission android:name="android.permission.CAPTURE_VIDEO_OUTPUT"
         tools:ignore="ProtectedPermissions" />
+    <!-- T2 测试：安全虚拟显示(VIRTUAL_DISPLAY_FLAG_SECURE)所需，用于承载被标记
+         FLAG_SECURE 的屏幕内容。Android 9 及以下该权限仍是 signature|privileged，
+         可由 priv-app 白名单 XML 授予；Android 10 起收紧为纯 signature。 -->
+    <uses-permission android:name="android.permission.CAPTURE_SECURE_VIDEO_OUTPUT"
+        tools:ignore="ProtectedPermissions" />
     <!-- 前台服务 + 媒体投影前台服务类型(Android 14+) -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />

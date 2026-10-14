@@ -78,6 +78,10 @@ public class MirrorService extends Service {
     private boolean mFrameRenderedLogged;
     private boolean mFrameErrorLogged;
     private boolean mAlphaForcedLogged;
+    /** T2 测试：当前直连镜像是否使用"安全虚拟显示"(VIRTUAL_DISPLAY_FLAG_SECURE)。 */
+    private volatile boolean mDirectSecureMode;
+    /** T2 测试：安全模式的无帧回退是否已挂（防重复挂）。 */
+    private boolean mDirectFallbackArmed;
     /** 复用像素缓冲，避免每帧分配（138 万 int）造成 GC 压力。 */
     private int[] mPixelBuf;
     private static final long FRAME_INTERVAL_MS = 33L; // ~30fps，控制渲染负载，防卡死
@@ -412,9 +416,20 @@ public class MirrorService extends Service {
 
     private void startEngine() {
         DiagnosticLog.append("选择引擎，请求=" + mRequestedEngine);
-        // 首选：root 守护进程帧流（init.rc 开机启动，App 连本地 socket，免 su 免密码）。
-        // 这是绕开 FLAG_SECURE 的唯一可靠路线（SurfaceControl.screenshot 走 SurfaceFlinger 内部）。
-        // auto 与显式 root_socket 都优先走它；失败回调自动降级。
+
+        // ---- T2 测试版（2026-10-14）：direct（直连镜像）优先，auto 不再默认走 root 守护进程 ----
+        // 目的：验证"无守护进程"方案能否成立。direct 尝试顺序：
+        //   安全虚拟显示(FLAG_SECURE) → 5 秒无帧自动回退 → 普通 AUTO_MIRROR。
+        boolean wantDirect = "direct".equals(mRequestedEngine)
+                || ("auto".equals(mRequestedEngine) && AppPrefs.hasCapturePermission(this));
+        if (wantDirect) {
+            if (tryStartDirect()) return;
+            DiagnosticLog.append("直连镜像不可用，降级 root 守护进程");
+            Log.w(TAG, "direct engine failed, falling back to root daemon");
+        }
+
+        // 降级：root 守护进程帧流（init.rc 开机启动，App 连本地 socket，免 su 免密码）。
+        // 这是绕开 FLAG_SECURE 的可靠路线（SurfaceControl.screenshot 走 SurfaceFlinger 内部）。
         boolean wantSocket = "root_socket".equals(mRequestedEngine)
                 || "auto".equals(mRequestedEngine)
                 || "root_stream".equals(mRequestedEngine);
@@ -432,10 +447,8 @@ public class MirrorService extends Service {
             // root 引擎失败：记录原因，尝试降级到媒体投影（若持有授权）
             DiagnosticLog.append("root 截屏引擎不可用，尝试降级媒体投影");
         }
-        boolean wantDirect = "direct".equals(mRequestedEngine)
-                || ("auto".equals(mRequestedEngine) && AppPrefs.hasCapturePermission(this));
+        // T2 测试版：wantDirect 已在函数开头尝试过（见上方），此处仅用于决定兜底提示分支。
         if (wantDirect) {
-            if (tryStartDirect()) return;
             // 直连失败：若持有授权则降级为媒体投影
             Log.w(TAG, "direct engine failed, falling back if projection available");
         }
@@ -721,37 +734,98 @@ public class MirrorService extends Service {
         mRootStreamGotFrame = false;
     }
 
-    /** 引擎 A：系统合成器直连镜像(需 CAPTURE_VIDEO_OUTPUT，priv-app)。 */
+    /** 引擎 A：系统合成器直连镜像(需 CAPTURE_VIDEO_OUTPUT，priv-app)。
+     *  T2 测试版：优先尝试"安全虚拟显示"(VIRTUAL_DISPLAY_FLAG_SECURE) 以承载 FLAG_SECURE 内容；
+     *  若 5 秒内无任何帧回调，自动回退普通 AUTO_MIRROR 再试一次，并在日志里明确标注结果。 */
     private boolean tryStartDirect() {
+        if (AppPrefs.hasSecureCapturePermission(this)) {
+            DiagnosticLog.append("[T2] 已持有 CAPTURE_SECURE_VIDEO_OUTPUT → 先试安全虚拟显示(FLAG_SECURE)");
+            if (startDirectInternal(DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR
+                    | DisplayManager.VIRTUAL_DISPLAY_FLAG_SECURE, true)) {
+                return true;
+            }
+            DiagnosticLog.append("[T2] 安全虚拟显示创建失败 → 回退普通 AUTO_MIRROR");
+        } else {
+            DiagnosticLog.append("[T2] 未持有 CAPTURE_SECURE_VIDEO_OUTPUT（检查 priv-app 安装 + 白名单 XML）"
+                    + " → 只能走普通 AUTO_MIRROR");
+        }
+        return startDirectInternal(DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, false);
+    }
+
+    /** 用指定 flags 启动直连镜像。secure=true 时挂 5 秒无帧自动回退。 */
+    private boolean startDirectInternal(int flags, boolean secure) {
         try {
             if (mVirtualDisplay != null) return true;
             ensureImageReader();
+            mDirectSecureMode = secure;
             DisplayManager dm = (DisplayManager) getSystemService(Context.DISPLAY_SERVICE);
             mVirtualDisplay = createVirtualDisplayCompat(dm, "ClusterMirrorDirect",
-                    mMirrorW, mMirrorH, mMirrorDpi, mImageReader.getSurface(),
-                    DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR);
+                    mMirrorW, mMirrorH, mMirrorDpi, mImageReader.getSurface(), flags);
             setEngineActive("direct");
             setRunning(true, sTargetSummary);
-            DiagnosticLog.append("直连镜像成功(ImageReader 渲染) -> " + sTargetSummary);
-            updateStatus("直连镜像成功，" + mMirrorW + "x" + mMirrorH + "，等待主屏画面...");
-            Log.d(TAG, "direct mirror started -> display " + sTargetSummary);
+            String mode = secure ? "安全虚拟显示(FLAG_SECURE)" : "普通 AUTO_MIRROR";
+            DiagnosticLog.append("[T2] 直连镜像已启动[" + mode + "] -> " + sTargetSummary
+                    + " " + mMirrorW + "x" + mMirrorH);
+            updateStatus("直连镜像[" + mode + "]已启动，" + mMirrorW + "x" + mMirrorH + "，等待主屏画面...");
+            Log.d(TAG, "direct mirror started (" + mode + ") -> display " + sTargetSummary);
+            if (secure) armDirectSecuralFallback();
             return true;
         } catch (Throwable t) {
             Throwable cause = (t instanceof java.lang.reflect.InvocationTargetException)
                     ? ((java.lang.reflect.InvocationTargetException) t).getCause() : t;
             if (cause instanceof SecurityException) {
                 Log.w(TAG, "direct engine needs CAPTURE_VIDEO_OUTPUT (priv-app). " + cause.getMessage());
-                DiagnosticLog.append("直连镜像被拒(无 CAPTURE_VIDEO_OUTPUT): " + cause.getMessage());
+                DiagnosticLog.append("[T2] 直连镜像被拒(" + (secure ? "SECURE" : "普通")
+                        + "，无权限): " + cause.getMessage());
                 mDirectBlockReason = "（普通安装无直连权限，已改用媒体投影截屏）";
             } else {
                 Log.e(TAG, "direct mirror failed", t);
-                DiagnosticLog.append("直连镜像异常: " + (cause != null ? cause.getMessage() : t.getMessage()));
+                DiagnosticLog.append("[T2] 直连镜像异常(" + (secure ? "SECURE" : "普通") + "): "
+                        + (cause != null ? cause.getMessage() : t.getMessage()));
                 mDirectBlockReason = "（直连镜像异常: " + (cause != null ? cause.getMessage() : t.getMessage()) + "）";
             }
             setEngineActive("none");
             updateStatus("直连引擎失败: " + mDirectBlockReason);
             return false;
         }
+    }
+
+    /** T2：安全虚拟显示 5 秒内没有任何 ImageReader 帧回调 → 判定不可用，回退普通模式。 */
+    private void armDirectSecuralFallback() {
+        if (mDirectFallbackArmed) return;
+        mDirectFallbackArmed = true;
+        mHandler.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                if (mImageCallbackLogged || !mDirectSecureMode) return; // 已出帧或已切换，不用回退
+                DiagnosticLog.append("[T2] 安全虚拟显示 5 秒内无任何帧回调 → 判定不可用，回退普通 AUTO_MIRROR");
+                teardownDirect();
+                startDirectInternal(DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, false);
+            }
+        }, 5000);
+    }
+
+    /** 只拆 direct 相关的虚拟显示/ImageReader，不动其它引擎。 */
+    private void teardownDirect() {
+        if (mVirtualDisplay != null) {
+            try {
+                mVirtualDisplay.release();
+            } catch (Throwable ignore) {
+            }
+            mVirtualDisplay = null;
+        }
+        if (mImageReader != null) {
+            try {
+                mImageReader.setOnImageAvailableListener(null, null);
+                mImageReader.close();
+            } catch (Throwable ignore) {
+            }
+            mImageReader = null;
+        }
+        mImageCallbackLogged = false;
+        mFrameRenderedLogged = false;
+        mFrameErrorLogged = false;
+        mDirectSecureMode = false;
     }
 
     /**
@@ -833,8 +907,9 @@ public class MirrorService extends Service {
         if (mImageReader == null) return;
         if (!mImageCallbackLogged) {
             mImageCallbackLogged = true;
-            DiagnosticLog.append("ImageReader 收到帧回调（虚拟显示有输出，渲染线程）");
-            updateStatus("收到主屏帧，开始绘制...");
+            String mode = mDirectSecureMode ? "安全虚拟显示(FLAG_SECURE)" : "普通 AUTO_MIRROR";
+            DiagnosticLog.append("[T2] 收到首帧回调，模式=" + mode + "（虚拟显示有输出，渲染线程）");
+            updateStatus("收到主屏帧[" + mode + "]，开始绘制...");
         }
         long now = SystemClock.uptimeMillis();
         if (now - mLastFrameRenderMs < FRAME_INTERVAL_MS) return;

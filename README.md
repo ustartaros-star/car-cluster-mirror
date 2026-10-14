@@ -45,7 +45,9 @@ deploy/                   部署与安装
   ├─ install_new_car.sh     车机端一键安装脚本（真正干活的）
   ├─ diag_daemon.sh         守护进程状态诊断
   ├─ fix_daemon_autostart.sh 老车自启修复（仅旧版安装需要）
-  └─ head.txt / 守护进程自启修复说明.txt
+  ├─ head.txt / 守护进程自启修复说明.txt
+  └─ 【T2 实验】T2测试安装说明.txt / install_t2.bat / install_t2.sh
+                            验证"安全虚拟显示能否替代守护进程"（见 docs/）
 
 docs/                     技术文档
   ├─ 截屏链路评估与优化方案.md   ★ 截屏成本拆解 + 备选捕获通道 + 录屏方案 + 验证计划

@@ -1,0 +1,211 @@
+============================================================
+ ClusterMirror · T2 测试版安装说明
+ 版本：v1.32-t2   日期：2026-10-14
+============================================================
+
+【这是什么】
+
+T2 是一个【验证性实验】，只回答一个问题：
+
+    能不能用「安全虚拟显示」（VIRTUAL_DISPLAY_FLAG_SECURE）
+    拿到本车被标记 FLAG_SECURE 的主屏画面？
+
+如果能，那么 **root 守护进程就可以彻底删掉**，改用 App 进程内直连镜像 ——
+架构简化一半，延迟也更低（同进程、vsync 驱动、无 TCP）。
+
+【为什么要用安全虚拟显示】
+
+（客观事实，不是推测）
+  1. 本车中控屏 display#0 与仪表盘 display#1 都带 FLAG_SECURE（实车 dumpsys 确认）；
+  2. AOSP 规则：虚拟显示若未设 VIRTUAL_DISPLAY_FLAG_SECURE，secure 窗口内容会被涂黑
+     —— 这就是 MediaProjection / 普通 AUTO_MIRROR 一直黑屏的机制性原因；
+  3. AOSP 规则：Android 9 及以下，CAPTURE_SECURE_VIDEO_OUTPUT 仍是 signature|privileged，
+     可由 priv-app 白名单授予（Android 10 起才收紧为纯 signature）；
+  4. 带该 flag 的安全虚拟显示【不被涂黑】，可以承载 secure 内容。
+
+  所以这是「不依赖 root」的唯一理论出路。
+
+  ⚠️ 但本车 ROM 已被厂商改过（root 能在 FLAG_SECURE 屏上出图，本身就偏离标准 AOSP），
+     所以第 3、4 条是否成立【必须实测】。这就是 T2 要做的事。
+
+
+============================================================
+【0】谁会用到什么
+============================================================
+  deploy\install_t2.bat     ← Windows 端一键：双击即用（推荐）
+  deploy\install_t2.sh      ← 车机端脚本（由 bat 自动推送执行；也可手动跑）
+  ClusterMirror\ClusterMirror-v1.32-t2.apk   ← 本次测试用 APK
+
+  install_t2.bat 会自动：推送 → adb root → 安装 → 重启 → 验权限 → 起 App → 拉日志
+
+
+============================================================
+【1】前置条件
+============================================================
+  1. 车机：实测车型（UNI-V 2022款 尊贵版），处于【adb 模式】；
+  2. 电脑：能跑 adb，一根数据线；
+  3. 车机已是 root 状态（adb root 可用，口令 adb36987）。
+
+  ⚠️ 本车机 shell 有一道 verify password 校验，从 cmd 直接 `adb shell <命令>` 会卡住。
+     install_t2.bat 内部已用 `echo 口令|adb shell "..."` 方式规避，你不用管。
+
+
+============================================================
+【2】一键安装（推荐）
+============================================================
+  双击 deploy\install_t2.bat
+
+  按屏幕提示走即可：
+    - 选 APK：直接回车 = 默认 v1.32-t2
+    - 选设备：只有一台车机时会自动跳过
+    - 之后全自动：安装 → 重启 → 验权限 → 启动 App → 拉日志
+    - 中途会问「是否装到数据区拿图标」，见【5】
+
+  ⚠️ 关键：安装阶段会【重启车机】（特权权限必须开机扫描时才授予）。
+     请确保数据线一直插着，别在重启过程中拔线。
+
+
+============================================================
+【3】手动安装（一键脚本失败时逐步对照）
+============================================================
+  电脑端：
+    adb push "C:\Users\raozh\WorkBuddy\2026-10-09-08-30-32\ClusterMirror\ClusterMirror-v1.32-t2.apk" /data/local/tmp/ClusterMirrorRS.apk
+    adb push "C:\Users\raozh\WorkBuddy\2026-10-09-08-30-32\deploy\install_t2.sh" /data/local/tmp/install_t2.sh
+
+  拿 root 并执行（cmd 里逐行）：
+    adb root
+    adb wait-for-device
+    adb remount
+    echo adb36987|adb shell "id"                    ← 应回 uid=0(root)
+    echo adb36987|adb shell "sh /data/local/tmp/install_t2.sh auto"
+
+  车机会自动重启。
+
+  重启后验证权限（这一步是 T2 的第一判据）：
+    echo adb36987|adb shell "dumpsys package com.driver.clustermirror.rs"
+    → 在输出里找这两行：
+        android.permission.CAPTURE_VIDEO_OUTPUT: granted=true
+        android.permission.CAPTURE_SECURE_VIDEO_OUTPUT: granted=true
+      SECURE 那行是 true → 权限层面通过，可以继续测画面；
+      是 false 或压根没有 → T2 在权限层面就失败了（见【4】结果 A）。
+
+  启动 App：
+    echo adb36987|adb shell "am start -n com.driver.clustermirror.rs/.MainActivity"
+    然后在车机上点「开始投屏」。
+
+  拉诊断日志：
+    echo adb36987|adb shell "cat /data/data/com.driver.clustermirror.rs/files/diagnostic-reports/clustermirror_diag_live.txt"
+
+
+============================================================
+【4】怎么判定 T2 成功还是失败
+============================================================
+诊断日志里所有相关行都以 [T2] 开头，直接看这几行即可：
+
+  情况 A：权限没授予
+    [T2] 未持有 CAPTURE_SECURE_VIDEO_OUTPUT（检查 priv-app 安装 + 白名单 XML）
+    → 结论：本车 ROM 不给 priv-app 这个权限 → T2 失败，走回滚（【6】）。
+
+  情况 B：权限有，但安全虚拟显示无帧（5 秒后自动回退）
+    [T2] 已持有 CAPTURE_SECURE_VIDEO_OUTPUT → 先试安全虚拟显示(FLAG_SECURE)
+    [T2] 直连镜像已启动[安全虚拟显示(FLAG_SECURE)]
+    [T2] 安全虚拟显示 5 秒内无任何帧回调 → 判定不可用，回退普通 AUTO_MIRROR
+    → 结论：flag 没起作用 → T2 失败，走回滚。
+
+  情况 C：★成功★
+    [T2] 已持有 CAPTURE_SECURE_VIDEO_OUTPUT → 先试安全虚拟显示(FLAG_SECURE)
+    [T2] 直连镜像已启动[安全虚拟显示(FLAG_SECURE)]
+    [T2] 收到首帧回调，模式=安全虚拟显示(FLAG_SECURE)
+    → 结论：T2 成功！守护进程可以彻底删掉。
+
+  情况 D：安全模式无帧，但回退后普通模式出帧
+    ... → 判定不可用，回退普通 AUTO_MIRROR
+    [T2] 直连镜像已启动[普通 AUTO_MIRROR]
+    [T2] 收到首帧回调，模式=普通 AUTO_MIRROR
+    → 结论：安全 flag 没用，但普通 AUTO_MIRROR 反而能出画面？
+      （这与历史结论矛盾，需要把完整日志发我复核 —— 可能是之前那次失败的根因另有其它。）
+
+  ⚠️ 补充：即使出现「收到首帧回调」，也请留意日志里同时打印的
+     「帧像素 alpha 采样=」与黑屏检测（平均亮度/黑色占比）。
+     因为"有帧回调"不等于"画面有内容"。
+
+
+============================================================
+【5】关于 priv-app 与桌面图标（你问的那个问题）
+============================================================
+问题 1：T2 是不是必须装在 priv-app？
+  → 是。CAPTURE_SECURE_VIDEO_OUTPUT 是特权权限，只有放在 /system/priv-app
+     并写进白名单 XML 才拿得到。少数派安装（放 /data/app）拿不到。
+
+问题 2：装在 priv-app 的 APK 在车机桌面显示不出图标？
+  → 对，这是本车已知问题（桌面是讯飞飞鱼 launcher，白名单制；
+     开机扫描进 /system/priv-app 的 APK 不会被加到桌面，桌面也没有刷新入口）。
+
+  本次安装的取舍：
+    * install_t2.sh **只装 priv-app，不装数据区** —— 目的是让"权限是否授予"的判定干净；
+    * 启动 App 由电脑端脚本用 `am start` 完成（测 T2 时 adb 是连着的，不需要图标）。
+
+  install_t2.bat 会在权限验证通过后问你一句：是否装到数据区拿图标？
+    - 选 Y：会执行 pm install -r -d，然后【复核权限】。
+        - 权限仍在 → 最理想，既有图标又有权限；
+        - 权限丢失 → 说明"数据区覆盖"会顶掉特权身份，脚本会告诉你怎么退回去。
+    - 选 N（推荐先选这个）：先把 T2 结论测出来，图标的事后面再说。
+
+  日常不想依赖图标的办法：
+    App 自带「开机自启」（BootReceiver / RECEIVE_BOOT_COMPLETED）。
+    T2 成功后的正式版可以做成"开机自动开始投屏"，压根不需要桌面图标。
+
+
+============================================================
+【6】回滚（T2 失败时）
+============================================================
+  回到原来的「守护进程方案」即可，脚本现成：
+
+    adb push "deploy\install_new_car.sh" /data/local/tmp/install_new_car.sh
+    echo adb36987|adb shell "sh /data/local/tmp/install_new_car.sh auto"
+
+  install_new_car.sh 会重新：前插 init 服务定义 + 写回只含 CAPTURE_VIDEO_OUTPUT 的白名单，
+  并保留 priv-app APK。跑完重启即恢复原状。
+
+
+============================================================
+【7】本次安装改动了车机的哪些东西
+============================================================
+  1. /system/priv-app/ClusterMirrorRS/ClusterMirrorRS.apk
+     替换为 v1.32-t2（旧文件备份在 /data/local/tmp/ClusterMirrorRS.apk.sysbak）
+
+  2. /system/etc/permissions/privapp-permissions-clustermirror-rs.xml
+     由「只含 CAPTURE_VIDEO_OUTPUT」改为「+ CAPTURE_SECURE_VIDEO_OUTPUT」
+     （旧文件备份在 /data/local/tmp/privapp-permissions-clustermirror-rs.xml.bak）
+
+  3. /system/etc/init/hw/init.aee.rc
+     【移除了】service clustermirror 整块（守护进程开机不再启动）
+     （旧文件备份在 /data/local/tmp/init.aee.rc.before_t2）
+
+  以上三处都有备份，回滚脚本可完整恢复。
+
+
+============================================================
+【8】需要注意的风险
+============================================================
+  1. 本测试会真重启车机，重启期间不要拔数据线；
+  2. 移除守护进程后，在 T2 未通过验证前，投屏功能是【不可用】的
+     —— 这是预期的，测完立刻回滚即可；
+  3. 本次只改部署（APK 换了新版本 + 白名单加权限 + 去掉守护进程），
+     没有动车机其它任何文件；
+  4. 如果出现车机异常，最快的恢复方式是把三处备份文件拷回去后重启：
+       cp /data/local/tmp/ClusterMirrorRS.apk.sysbak /system/priv-app/ClusterMirrorRS/ClusterMirrorRS.apk
+       cp /data/local/tmp/privapp-permissions-clustermirror-rs.xml.bak /system/etc/permissions/privapp-permissions-clustermirror-rs.xml
+       cp /data/local/tmp/init.aee.rc.before_t2 /system/etc/init/hw/init.aee.rc
+       reboot
+
+
+============================================================
+【9】测完请把这两样发我
+============================================================
+  1. install_t2.bat 屏幕上打印的「权限授予状态」那几行；
+  2. 诊断日志里的 [T2] 行（或整个 %TEMP%\cm_t2\diag.txt）。
+
+  我按结果决定：
+    * T2 成功 → 帮你把守护进程全线删掉，出正式版 + 简化安装；
+    * T2 失败 → 回滚，转去优化现有守护进程（修掉那个"无丢帧策略导致延迟越积越多"的核心 bug）。

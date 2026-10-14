@@ -224,10 +224,17 @@ public class MainActivity extends Activity {
         // 普通安装先申请媒体投影授权，direct(priv-app) 直接启动服务。
         String engine = AppPrefs.getEngine(this);
 
-        // Root 守护进程帧流引擎（首选，高性能）：init.rc 开机启动守护进程，
-        // App 连本地 socket 收帧，全程免 su 免密码免授权。auto/root_stream 均优先走它。
+        // ---- T2 测试版（2026-10-14）：direct（直连镜像）优先，不再默认走 root 守护进程 ----
+        // 服务内会先试"安全虚拟显示(FLAG_SECURE)"，5 秒无帧自动回退普通模式。
+        if (AppPrefs.hasCapturePermission(this)
+                && ("direct".equals(engine) || "auto".equals(engine))) {
+            MirrorService.start(this, "direct", 0, null);
+            return;
+        }
+
+        // 显式选择 root 守护进程帧流时才走它（T2 测试版保留，仅作降级手段）。
         // 服务内会按 socket→root_stream→root_capture→direct 顺序自动降级。
-        if ("root_stream".equals(engine) || "auto".equals(engine)) {
+        if ("root_stream".equals(engine)) {
             MirrorService.start(this, "root_socket", 0, null);
             return;
         }
@@ -235,14 +242,6 @@ public class MainActivity extends Activity {
         // Root 截屏引擎（验证级低帧率）：无需授权，su 循环 screencap。
         if ("root_capture".equals(engine)) {
             MirrorService.start(this, "root_capture", 0, null);
-            return;
-        }
-
-        // 直连镜像仅真正持有 CAPTURE 权限(priv-app)时可用；普通安装无此权限，
-        // 手动选了“直连镜像”也改走媒体投影(先申请授权)，避免静默失败。
-        if (AppPrefs.hasCapturePermission(this)
-                && ("direct".equals(engine) || "auto".equals(engine))) {
-            MirrorService.start(this, "direct", 0, null);
             return;
         }
 
@@ -374,6 +373,10 @@ public class MainActivity extends Activity {
         sb.append(DisplayHelper.listDisplays(this)).append("\n\n");
         sb.append("直连镜像权限(CAPTURE_VIDEO_OUTPUT)：")
                 .append(AppPrefs.hasCapturePermission(this) ? "已授予(priv-app)" : "未授予(普通安装，投屏走媒体投影截屏)")
+                .append("\n");
+        // T2 测试：安全虚拟显示权限（决定"无守护进程"方案能否成立）
+        sb.append("安全虚拟显示权限(CAPTURE_SECURE_VIDEO_OUTPUT)：")
+                .append(AppPrefs.hasSecureCapturePermission(this) ? "已授予 ✅ T2 前置条件满足" : "未授予 ❌ 需 priv-app + 白名单")
                 .append("\n系统：").append(Build.FINGERPRINT);
         mDisplaysList.setText(sb.toString());
     }
