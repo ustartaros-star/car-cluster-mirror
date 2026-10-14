@@ -47,6 +47,9 @@ deploy/                   部署与安装
   ├─ fix_daemon_autostart.sh 老车自启修复（仅旧版安装需要）
   └─ head.txt / 守护进程自启修复说明.txt
 
+docs/                     技术文档
+  └─ 截屏链路评估与优化方案.md   ★ 截屏性能成本拆解 + 备选捕获通道 + 录屏方案 + 验证计划
+
 clustermirror.rc          init 服务定义（参考）
 install_privapp.bat       priv-app 手工部署辅助脚本
 privapp部署手册.txt / v1.26部署说明.txt   历史部署说明
