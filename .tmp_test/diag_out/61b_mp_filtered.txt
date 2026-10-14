@@ -1,0 +1,2 @@
+AT [\\computername] time [/INTERACTIVE]
+/interactive       Allows the job to interact with the desktop of the user   
