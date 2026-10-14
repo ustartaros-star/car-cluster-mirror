@@ -1,0 +1,388 @@
+============================================================
+ ClusterMirror「仪表盘投屏RS」全新车 · 完整安装教程
+ 适用：长安 UNI-V / 同型车（飞鱼 OS / Android 9 / 已 root）
+ 目标：把中控整屏镜像到仪表盘辅助屏 + 守护进程开机自启
+ 版本：2026-10-11
+============================================================
+
+
+============================================================
+【0】先搞懂它在干什么（30 秒，决定你后面为什么这么做）
+============================================================
+整件事由两部分组成，用的是【同一个 APK 文件】：
+
+  ① 守护进程（root 身份跑）
+     由 init 开机启动，用 app_process 跑 CaptureServer，
+     调隐藏 API SurfaceControl.screenshot 抓中控屏"合成帧"
+     （绕开 FLAG_SECURE 黑屏），经本地 TCP 24680 推给 App。
+     免 su、免密码、免手动。
+
+  ② App（正常安装在数据区，你点图标用的那个）
+     连 127.0.0.1:24680 收帧，用 Presentation（应用窗口层）
+     把画面显示到仪表盘辅助屏。
+     UNI-V 仪表盘走 HDMI 管线，只转发"应用窗口层"，
+     所以必须用 Presentation，不能用悬浮窗。
+
+因为两个角色都要用，所以 APK 要放两个地方，且必须是【同一版本】：
+
+  A. /system/priv-app/ClusterMirrorRS/ClusterMirrorRS.apk
+     → 守护进程从这里 app_process；同时提供 CAPTURE_VIDEO_OUTPUT 特权权限
+  B. 数据区（正常安装一份）
+     → 你从桌面/应用列表点开的那份
+
+另外两个关键文件：
+  C. /system/etc/init/hw/init.aee.rc
+     → 在【文件最前面】内联 service clustermirror 定义（开机自启）
+  D. /system/etc/permissions/privapp-permissions-clustermirror-rs.xml
+     → 给 priv-app 放行 CAPTURE_VIDEO_OUTPUT
+
+
+============================================================
+【1】准备工作（缺一不可）
+============================================================
+1. 另一台车：同型、同固件、已用破解工具箱 root。
+   - adb root 密码：adb36987（和这台一样）
+   - 车机要处于【adb 模式】（U 盘模式没有 adb，装不了）
+2. 电脑：能跑 adb；一根能连车机的数据线。
+3. APK 文件（见第 2 节怎么选）。
+4. 本目录下的脚本：install_new_car.sh
+5. 一个能看命令输出的终端（cmd 即可）。
+
+怎么确认车机已 root、密码对不对：
+    adb shell                      ← 应出现  please input verify password:
+    输 adb36987                     ← 出现 verify success!
+    su
+    输 adb36987                     ← 提示符从 $ 变 #，即拿到 root
+
+
+============================================================
+【2】选哪个 APK 版本
+============================================================
+推荐直接用：ClusterMirror-v1.31.apk（947839B）
+
+  ClusterMirror-v1.31.apk   947839B   ← 实车已验证（含"四边裁剪"，推荐装这个）
+  ClusterMirror-v1.28.apk   946675B   ← 更早的稳定版（无裁剪功能）
+
+说明：
+  * v1.31 = v1.28 的全部修复 + 四边裁剪（上/下/左/右裁掉仪表盘四周的工具栏/状态栏）。
+  * v1.29~v1.31 只动了画面裁剪与渲染逻辑，守护进程的帧协议没变，属安全升级。
+  * 规则：priv-app 和数据区必须用【同一个文件】；以后换版本，两处一起换，不要一新一旧。
+
+如果你想自己重新编译最新代码：
+    cd C:\Users\raozh\WorkBuddy\2026-10-09-08-30-32\ClusterMirror
+    gradlew.bat assembleDebug
+  产物：app\build\outputs\apk\debug\app-debug.apk
+  （需要 C:\Android\Sdk + JDK17，本机已配好）
+
+
+============================================================
+【3】电脑侧：把文件推上车机
+============================================================
+把 <APK> 换成你选的那个文件的完整路径，例如
+  C:\...\2026-10-09-08-30-32\ClusterMirror\ClusterMirror-v1.31.apk
+
+    adb push "C:\Users\raozh\WorkBuddy\2026-10-09-08-30-32\ClusterMirror\ClusterMirror-v1.31.apk" /data/local/tmp/ClusterMirrorRS.apk
+    adb push "C:\Users\raozh\WorkBuddy\2026-10-09-08-30-32\deploy\install_new_car.sh" /data/local/tmp/install_new_car.sh
+
+两条都看到 "1 file pushed" 即成功。
+
+
+============================================================
+【4】拿到 root（两种方式，任选其一）
+============================================================
+方式一（免密码，推荐 · 新版 install.bat 自动用这招）：
+在电脑 cmd 依次执行：
+
+    adb root          ← 让 adbd 以 root 身份重启（看到 restarting adbd as root）
+    adb wait-for-device
+    adb remount       ← 直接挂载 /system 可写
+
+此后 adb shell 直接就是 root，不用 su、不用输密码。
+
+方式二（手动交互，车机屏蔽 adb root 时用）：
+在电脑 cmd：
+
+    adb shell
+
+出现  please input verify password:  时手输：
+
+    adb36987
+
+看到 verify success! 后，再执行：
+
+    su
+
+再输一次：
+
+    adb36987
+
+提示符变成 # ，说明已拿到 root。下面所有命令都在这个 # 里执行，不要 exit。
+
+说明：方式一之所以能"免密码"，是因为该工具的 shell 校验口令可以直接从
+标准输入喂进去（第三方工具箱就是靠 echo 口令^|adb shell "命令" 这么干的）。
+install.bat 新版已内置这条通路，正常情况下你全程不用手输任何密码。
+
+
+============================================================
+【5】一键安装（推荐）
+============================================================
+方式 A（最省事，全自动 · 免手输密码）：双击 deploy\install.bat
+  它会：
+    ① 检查 adb
+    ② 让你选 APK（回车=默认 v1.31，或粘贴任意 APK 完整路径）
+    ③ 检查车机连接（多台设备会让你输序列号）
+    ④ 自动 push APK + 安装脚本 + 诊断脚本
+    ⑤ 自动 adb root + adb remount，然后非交互执行安装脚本（口令用管道喂进去）
+    ⑥ 等车机自动重启，再自动验证 init.svc.clustermirror 是否 = running
+  若车机不支持 adb root（提示 production builds / cannot run as root），
+  会自动回退到"手动模式"：打开车机终端，提示你输两次密码后执行同一脚本。
+
+方式 B（手动）：在第 4 步的 # 里执行
+    sh /data/local/tmp/install_new_car.sh auto
+  （带 auto = 装完自动重启；不带则只装不重启，需你自己 reboot）
+
+脚本会自动依次完成：
+  [0/6] 前置检查（APK 大小、目标 .rc 是否存在、槽位、uptime、是否已装过）
+  [1/6] remount 根分区可写（多重兜底：/dev/root、/、/system、按槽位 blockdev --setrw）
+  [2/6] 放置 priv-app（/system/priv-app/ClusterMirrorRS/ClusterMirrorRS.apk，644 root:root）
+  [3/6] 写权限白名单 XML
+  [4/6] 前插 init 服务定义（去掉 oneshot + on boot / boot_completed 双触发）
+  [5/6] 安装数据区 App
+  [6/6] 自检并按 通过/失败 计数汇总（auto 时自动 reboot）
+
+看到这两行就是成功：
+    校验: service=1(须1) start-clustermirror=2(须2) 缩进user=1(须1) oneshot=0(须0)
+    自检结果：通过 N 项，失败 0 项
+
+脚本可安全重复执行（幂等：先整块剥离旧头，再重新前插，不会重复插入；
+旧 priv-app APK / 权限 XML / init.aee.rc 都会先备份到 /data/local/tmp）。
+
+若中途报错（例如 /system 不可写、校验失败），把整段输出发我，别硬往下走。
+
+
+
+============================================================
+【6】手动分步版（脚本失败时逐条对照）
+============================================================
+以下都在 # 下执行。
+
+6.1 remount 根分区可写
+    这台车是 system-as-root（/proc/mounts 里 / 是 /dev/root），A/B 双分区。
+    先看当前槽位和真实块设备：
+        getprop ro.boot.slot_suffix
+        grep ' / ' /proc/mounts
+    把真实块设备设为可写（下面以 p48/_b 为例，按上面实际结果替换）：
+        blockdev --setrw /dev/block/mmcblk0p48
+        mount -o rw,remount /dev/root /
+    验证可写：
+        touch /system/.w && rm -f /system/.w && echo RW-OK
+
+6.2 放置 priv-app
+        mkdir -p /system/priv-app/ClusterMirrorRS
+        rm -f /system/priv-app/ClusterMirrorRS/ClusterMirrorRS.apk
+        cp /data/local/tmp/ClusterMirrorRS.apk /system/priv-app/ClusterMirrorRS/ClusterMirrorRS.apk
+        chmod 644 /system/priv-app/ClusterMirrorRS/ClusterMirrorRS.apk
+        chown root:root /system/priv-app/ClusterMirrorRS/ClusterMirrorRS.apk
+    （先 rm 再 cp：避免写坏正在运行的旧守护进程）
+
+6.3 写权限白名单（heredoc 的 EOF 必须顶格，不能有空格）
+        cat > /system/etc/permissions/privapp-permissions-clustermirror-rs.xml << 'EOF'
+        <?xml version="1.0" encoding="utf-8"?>
+        <permissions>
+            <privapp-permissions package="com.driver.clustermirror.rs">
+                <permission name="android.permission.CAPTURE_VIDEO_OUTPUT"/>
+            </privapp-permissions>
+        </permissions>
+        EOF
+        chmod 644 /system/etc/permissions/privapp-permissions-clustermirror-rs.xml
+    ⚠ 上面为了排版每行前有缩进，实际粘贴时要把每行前面的空格删掉（EOF 那行必须顶格）。
+
+6.4 前插 init 服务定义（放在文件最前面！）
+        cat > /data/local/tmp/cm_head.txt << 'EOF'
+        service clustermirror /system/bin/app_process -Djava.class.path=/system/priv-app/ClusterMirrorRS/ClusterMirrorRS.apk /system/bin com.driver.clustermirror.rs.CaptureServer socket 24680 1920 720 30
+        user root
+        group root graphics input
+        disabled
+
+        on boot
+            start clustermirror
+
+        on property:sys.boot_completed=1
+            start clustermirror
+        EOF
+    ⚠ 同上：粘贴时删掉行首用于排版的空格（service 行和各属性行顶格即可，
+      "start clustermirror" 前留 4 空格没关系，init 不认缩进也能正确挂到段里）。
+    合并：
+        cat /data/local/tmp/cm_head.txt /system/etc/init/hw/init.aee.rc > /data/local/tmp/new.rc
+        cp /data/local/tmp/new.rc /system/etc/init/hw/init.aee.rc
+        chmod 644 /system/etc/init/hw/init.aee.rc
+        chown root:root /system/etc/init/hw/init.aee.rc
+    ⚠ 直接运行第 5 节的一键脚本更稳（它自带"剥离旧头"，可重复执行）。
+
+6.5 安装数据区 App
+        pm install -r -d /data/local/tmp/ClusterMirrorRS.apk
+
+6.6 重启
+        reboot
+
+
+============================================================
+【7】重启后验证（重连 adb）
+============================================================
+    adb shell          ← 输密码 adb36987
+    su                 ← 输密码 adb36987
+    getprop init.svc.clustermirror      ← 期望：running
+    ps -A | grep CaptureServer          ← 期望：能看到守护进程
+
+自愈性验证（可选，验证"进程被拉起"这条）：
+    killall app_process
+    sleep 5
+    ps -A | grep CaptureServer          ← 若仍有，说明 init 已自动拉起
+
+
+============================================================
+【8】实车投屏验证
+============================================================
+1. 拔掉数据线，把车机 USB 切回【U 盘模式】
+2. 打开 App「仪表盘投屏RS」
+   - 若桌面应用列表里找不到图标，在 root shell 执行一次：
+        am start -n com.driver.clustermirror.rs/.MainActivity
+3. 主界面：
+   - 诊断区应显示「直连镜像权限：已授予(priv-app)」
+   - 引擎选「自动」或「Root 守护进程（SurfaceControl·开机自启·免su）」
+   - 点【开始投屏】
+4. 仪表盘应出现中控整屏镜像。
+5. 画面四周有多余的工具栏/状态栏 → 拖「画面裁剪」的上/下/左/右滑条裁掉，立即生效。
+
+
+============================================================
+【9】边界情况（已装过 / 环境不确定 / 常见问题）
+============================================================
+
+■ A. 车机里【已经装过】这个应用怎么办？
+  一句话：直接跑一键安装，脚本会自己处理，不用先卸载。
+  脚本会做的事：
+    - 检测到已安装 → 打印"将覆盖升级"，走 pm install -r -d
+    - priv-app 里已有旧 APK → 先备份到 /data/local/tmp/ClusterMirrorRS.apk.sysbak 再覆盖
+    - 权限白名单已存在 → 先备份成 .bak 再重写
+    - init 头（无论旧版含 oneshot / 新版 / 无缩进）→ 整块剥离后重插，不会重复
+  所以：重复跑、跨版本跑、跨新旧结构跑，都安全。
+
+■ B. 车机里还有更早的遗留文件，要不要清？
+  - /system/etc/init/clustermirror.rc      → 该目录不被 import，无害；脚本会提示，可删可不删
+  - /system/etc/init/hw/clustermirror.rc   → 仅当曾被 import 才有意义；现在都不 import 了，无害
+  - /data/local/tmp/*.apk、*.rc            → 纯中转文件，删不删随意（init 不读该目录）
+  - /sdcard/init.aee.rc.* 、/data/local/tmp/init.aee.rc.bak2 → 备份，建议留着
+
+■ C. 不确定 APK 在哪 / 想换版本？
+  - 双击 install.bat 时它会列出 ClusterMirror 目录里的所有 APK，
+    你直接回车用默认 v1.31，或粘贴任意 APK 的完整路径（含中文路径也行）。
+  - 也可命令行直接指定： install.bat "E:\长安飞鱼车机完美破解工具箱_v3.2\app\xxx.apk"
+
+■ D. 电脑同时插了多台设备？
+  install.bat 会列出 adb devices 并让你输入序列号，只对选中的那台操作。
+  adb devices 里若显示 unauthorized/offline → 说明驱动/连接有问题，先解决再装。
+
+■ E. 多台车共用？
+  APK 和脚本与车无关，同一份可反复用；每台车按同样流程装一遍即可。
+  注意每台车都要"真重启"一次。
+
+■ F. /system 空间不足？
+  脚本会打印 /system 剩余空间。APK 约 950KB，若剩余不足 2MB 会提示，先清理再装。
+
+■ G. 装完还是有问题？
+  按顺序查：
+    1) 是否【真重启】过（熄火待机不算）
+    2) sh /data/local/tmp/diag_daemon.sh  看 svc / 进程 / 端口 / init 解析错误
+    3) 脚本末尾的"自检结果"里哪一项 FAIL，就照着那一项排查
+
+------------------------------------------------------------
+■ 常见问题
+------------------------------------------------------------
+Q1. 重启后 getprop init.svc.clustermirror 不是 running？
+    - 确认是【真重启】。UNI-V 熄火常是 suspend 待机（init 不重启），
+      装完系统文件必须执行一次 reboot。
+    - 看内核日志有没有解析错误：
+        dmesg | grep -i 'init.aee' | tail -20
+    - 确认 init.aee.rc 头部确实有 service clustermirror（前 12 行）。
+
+Q2. 守护进程在跑，但仪表盘黑屏/无画面？
+    - 先在 App 里点【导出日志】，adb pull 拉回诊断报告发我。
+    - 确认仪表盘屏被识别（诊断区"检测到的屏幕"里应有第二块屏）。
+
+Q3. 桌面看不到图标？
+    - 车机桌面是白名单制。用 am start 拉起一次；重启后一般会进应用列表。
+        am start -n com.driver.clustermirror.rs/.MainActivity
+
+Q4. 诊断区显示「直连镜像权限：未授予」？
+    - priv-app 需要"扫描一次"才生效，重启通常解决；
+    - 仍不行就再执行一次 pm install -r -d /data/local/tmp/ClusterMirrorRS.apk。
+
+Q5. 换了新版 APK 后画面没了？
+    - 两处必须同版本：priv-app 与数据区一起换（重跑一键安装即可）。
+    - 换 priv-app 用"先 rm 再 cp"，然后 reboot。
+
+Q6. 以后不想让它开机自启了？
+    - App 里有【停止守护进程】按钮；
+    - 或 root shell：setprop ctl.stop clustermirror
+      ⚠ 注意：ctl.stop 是"人为停止"，init 不会自动重启它；
+        要恢复用 setprop ctl.start clustermirror，或重启车机。
+
+Q7. 万一装完想彻底恢复原样？
+    - 见下一节【10】回滚 / 卸载。
+
+
+============================================================
+【10】回滚 / 卸载
+============================================================
+在 root shell（#）下：
+
+  # 停守护进程
+  setprop ctl.stop clustermirror
+
+  # 从 init.aee.rc 里删掉内联头（恢复原样）
+  cp -f /data/local/tmp/init.aee.rc.before /system/etc/init/hw/init.aee.rc
+  chmod 644 /system/etc/init/hw/init.aee.rc
+  # （install_new_car.sh 已自动备份到 /data/local/tmp/init.aee.rc.before）
+
+  # 删 priv-app 与白名单
+  rm -rf /system/priv-app/ClusterMirrorRS
+  rm -f /system/etc/permissions/privapp-permissions-clustermirror-rs.xml
+
+  # 卸载数据区 App
+  pm uninstall com.driver.clustermirror.rs
+
+  reboot
+
+
+============================================================
+【附】文件位置速查 与 各脚本用途
+============================================================
+工程源码     C:\Users\raozh\WorkBuddy\2026-10-09-08-30-32\ClusterMirror\
+APK 产物     ...\ClusterMirror\ClusterMirror-v1.2x.apk   （部署用 v1.31）
+
+...\2026-10-09-08-30-32\deploy\ 目录下：
+
+  全新车完整安装教程.txt   ← 本文（完整说明，含【9】边界情况）
+  install.bat              ← 【Windows 一键】双击即用：选 APK（回车=默认 v1.31，或手输路径）
+                              → 选设备（多台时输序列号）→ 自动 push → 自动 adb root+remount
+                              → 非交互执行安装脚本（免手输密码）→ 等重启 → 自动验证
+                              车机不支持 adb root 时自动回退到手动模式（引导你输密码）
+  install_new_car.sh       ← 【车机端一键安装】真正干活的脚本（新版含前置检查 + 旧文件备份 + 装完自检）
+                             sh /data/local/tmp/install_new_car.sh auto
+                             （auto = 装完自动 reboot；不带 auto 则只装不重启）
+  diag_daemon.sh           ← 【排障】守护进程状态诊断（装完/出问题查状态用）
+  fix_daemon_autostart.sh  ← 【老车修复】仅当车是"旧版 head（含 oneshot）"时才需要
+                             新装的车用 install_new_car.sh 已是修好的版本，不需要它
+  head.txt                 ← init 服务定义头（参考/手工对照用）
+  守护进程自启修复说明.txt ← fix_daemon_autostart.sh 的图文说明
+
+车机上产生的备份（跑完脚本会有）：
+  /data/local/tmp/init.aee.rc.before                    原 init.aee.rc（回滚用）
+  /data/local/tmp/ClusterMirrorRS.apk.sysbak            被覆盖的旧 priv-app APK
+  /data/local/tmp/privapp-permissions-...xml.bak        被覆盖的旧权限白名单
+
+三个脚本的关系（一句话）：
+  新装车   → install.bat（或 install_new_car.sh）
+  用了一阵自启不正常 → fix_daemon_autostart.sh
+  出问题要看状态 → diag_daemon.sh

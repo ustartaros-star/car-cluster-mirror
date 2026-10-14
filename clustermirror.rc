@@ -1,0 +1,21 @@
+# ClusterMirror RS root 捕获守护进程
+# 开机以 root 身份启动，监听本地 TCP 端口 24680，循环 SurfaceControl.screenshot
+# 抓中控屏合成帧，供 App 连接收帧（绕开 FLAG_SECURE，免 su 免密码）。
+#
+# 注意（v1.32 修复）：
+#   1) 去掉了 oneshot —— 否则守护进程一旦退出（例如覆盖 priv-app APK 时被杀），
+#      init 永不再拉起，必须手动 setprop ctl.start 或真重启。
+#   2) 增加 on boot 兜底触发 —— sys.boot_completed 之外多一道保险。
+#   3) 必须内联在 /system/etc/init/hw/init.aee.rc 文件最前面。
+#      不能放 /system/etc/init/ 下（该目录不被 import），也不能追加到 init.aee.rc 末尾
+#      （文件中部有非法 import /init.preload.rc，init 解析到那里就停，后面的内容全被丢弃）。
+service clustermirror /system/bin/app_process -Djava.class.path=/system/priv-app/ClusterMirrorRS/ClusterMirrorRS.apk /system/bin com.driver.clustermirror.rs.CaptureServer socket 24680 1920 720 30
+    user root
+    group root graphics input
+    disabled
+
+on boot
+    start clustermirror
+
+on property:sys.boot_completed=1
+    start clustermirror

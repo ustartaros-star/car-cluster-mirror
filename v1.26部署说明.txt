@@ -1,0 +1,60 @@
+# ClusterMirror v1.26 (H.264 硬编码) 部署说明
+
+## 本次改动（v1.26 / versionCode 18）
+
+| 改动 | 说明 |
+|---|---|
+| H.264 硬编码 | 守护进程截图后经 MediaCodec 硬编码为 H.264，数据量从 5.5MB/帧 降到 ~100KB/帧 |
+| H.264 硬解码直上屏 | App 收 H264 → MediaCodec 硬解码 → 直接输出到仪表盘 TextureView Surface（对标 DiPlay） |
+| 守护进程开关 | 新增"停止/启动守护进程"按钮（su+密码 执行 setprop ctl.stop/start） |
+
+## 部署步骤
+
+### 第 1 步：推送 APK 到车机
+
+```cmd
+adb push "C:\Users\raozh\WorkBuddy\2026-10-09-08-30-32\ClusterMirror-v1.26-h264.apk" /data/local/tmp/ClusterMirrorRS.apk
+```
+
+### 第 2 步：root shell 覆盖 priv-app
+
+```cmd
+adb shell
+```
+（输密码 adb36987，然后 su）
+
+```sh
+mount -o rw,remount /dev/root /
+cp /data/local/tmp/ClusterMirrorRS.apk /system/priv-app/ClusterMirrorRS/ClusterMirrorRS.apk
+chmod 644 /system/priv-app/ClusterMirrorRS/ClusterMirrorRS.apk
+chown root:root /system/priv-app/ClusterMirrorRS/ClusterMirrorRS.apk
+```
+
+### 第 3 步：真重启（关键！不能靠锁车待机）
+
+```sh
+reboot
+```
+
+### 第 4 步：验证
+
+重启后重新连 adb，检查：
+
+```sh
+getprop init.svc.clustermirror          # 期望 running
+ps -A | grep app_process                 # 期望看到守护进程
+```
+
+### 第 5 步：实车投屏验证
+
+1. 断开 adb，切 U 盘模式
+2. 打开"仪表盘投屏RS"（1.26）
+3. 点开始投屏 → 仪表盘出中控镜像
+4. 观察延迟是否改善（H.264 硬解直上屏，应比 RGBA 裸帧快）
+
+## 风险点（若不出画面需排查）
+
+1. **app_process 环境 MediaCodec 硬编码器起不来** → 守护进程会回退 RGBA 裸帧（仍能出画面，只是没优化）
+2. **TextureView Surface 层不被 incall 转发** → 需要看日志，可能需回退 MirrorFrameView 软绘路径
+
+诊断日志导出：App 内"导出日志"按钮，或 adb pull 拉取。

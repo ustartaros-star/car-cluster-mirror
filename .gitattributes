@@ -1,0 +1,26 @@
+# ============================================================
+#  行尾格式约定（重要：关系到车机端脚本能否执行）
+# ============================================================
+
+# 默认按文本处理
+* text=auto
+
+# 车机端 shell 脚本必须保持 LF。
+# 一旦变成 CRLF，车机上执行会报  "sh: xxx: not found"
+*.sh text eol=lf
+
+# Windows 批处理使用 CRLF
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# 二进制文件不做任何转换
+*.png  binary
+*.jpg  binary
+*.jpeg binary
+*.gif  binary
+*.ico  binary
+*.jar  binary
+*.apk  binary
+*.aab  binary
+*.dex  binary
+*.so   binary

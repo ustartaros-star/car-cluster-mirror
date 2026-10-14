@@ -1,0 +1,120 @@
+============================================================
+ ClusterMirror 守护进程「不自动启动」修复说明
+ 现象：重装 / 覆盖 priv-app APK 后，守护进程没起来，
+       必须手动 adb 执行 setprop ctl.start clustermirror 才有画面。
+============================================================
+
+【为什么会这样】
+车机上 /system/etc/init/hw/init.aee.rc 里的服务定义是：
+
+    service clustermirror ...
+        user root
+        group root graphics input
+        disabled
+        oneshot                     <-- 问题在这里
+
+    on property:sys.boot_completed=1
+        start clustermirror
+
+oneshot 的含义是「进程退出后，init 不再自动拉起它」。
+而覆盖 /system/priv-app/ClusterMirrorRS/ClusterMirrorRS.apk 时，
+正在运行、且已把该 APK mmap 进内存的 app_process 守护进程会被写坏 → 直接崩溃退出。
+于是：进程死了 + oneshot 不重启 + 只有一个 boot_completed 触发点（本车"断电冷启动"
+实际是 suspend 待机，init 根本不重新解析 .rc） → 守护进程就再也回不来，
+只能手动 start 或做一次真重启。
+
+【修复做法】
+1) 去掉 oneshot            -> 进程一死，init 立刻自动拉起（自愈，连重启都不用）
+2) 增加 on boot 触发       -> 在 sys.boot_completed 之外多一道保险
+
+改完后必须【真重启】一次（reboot），init 才会重新解析 .rc；
+此后永久生效，不用再管。
+
+
+【关于 /data/local/tmp 里的旧文件】
+init 只读 /system/etc/init/hw/init.aee.rc，从不读 /data/local/tmp/ 下的任何文件，
+所以那里的 head.txt / clustermirror.rc 留着不影响功能，删掉也无妨。
+唯一的隐患：/data/local/tmp/head.txt 是【旧版】（带 oneshot），
+若以后有人拿它去重建 init.aee.rc 会把本次修的 bug 带回来。
+→ 修复脚本会自动把旧 head.txt 改名成 head.txt.old 备份，并用新版覆盖 head.txt，
+  保证 /data/local/tmp 下只留一份正确的头。所以直接跑脚本即可，不用手工清。
+
+
+============================================================
+ 部署步骤（车机在 adb 模式，电脑已连好）
+============================================================
+
+第 1 步：推送修复脚本
+在电脑 cmd：
+
+    adb push "C:\Users\raozh\WorkBuddy\2026-10-09-08-30-32\deploy\fix_daemon_autostart.sh" /data/local/tmp/fix_daemon_autostart.sh
+
+
+第 2 步：进入 root shell
+在电脑 cmd：
+
+    adb shell
+
+出现  please input verify password:  时手输密码：
+
+    adb36987
+
+提示符变成 # 后继续（下面都在 # 下执行）。
+
+
+第 3 步：执行修复脚本
+
+    sh /data/local/tmp/fix_daemon_autostart.sh
+
+脚本会打印：
+  - 剥掉旧头后的原始内容前 5 行（应是 aee 原 rc 的开头，不是 service clustermirror）
+  - 新文件前 12 行（应看到 service clustermirror + on boot + on property 两段触发）
+  - "service clustermirror 出现次数: 1"   <-- 这一步必须显示 1
+
+若显示 1，脚本会自动写入；否则会中止，把输出发我再处理。
+
+
+第 4 步：真重启
+
+    reboot
+
+注意：必须真重启。车机熄火"断电冷启动"实际是 suspend 待机，init 不重启，改了也不生效。
+
+
+============================================================
+ 验证
+============================================================
+重启后重新连 adb，检查：
+
+    getprop init.svc.clustermirror          # 期望 running
+    ps -A | grep CaptureServer              # 期望能看到守护进程
+
+再做一次自愈性验证（可选但推荐）：
+    killall app_process
+    sleep 3
+    ps -A | grep CaptureServer              # 若仍有，说明 init 已自动拉起（oneshot 已去掉）
+
+然后断开 adb、切 U 盘模式，打开 App 点开始投屏，应直接出画面，无需再手动启动守护进程。
+
+
+============================================================
+ 回滚（万一改坏了）
+============================================================
+在 root shell（#）下：
+
+    cp -f /data/local/tmp/init.aee.rc.cur.bak /system/etc/init/hw/init.aee.rc
+    chmod 644 /system/etc/init/hw/init.aee.rc
+    reboot
+
+
+============================================================
+ 以后换 APK 的建议（避免再次杀掉守护进程）
+============================================================
+覆盖 priv-app 里的 APK 前，先 rm 再 cp，让正在运行的进程继续持有旧 inode，不会被写坏：
+
+    rm -f /system/priv-app/ClusterMirrorRS/ClusterMirrorRS.apk
+    cp /data/local/tmp/ClusterMirrorRS.apk /system/priv-app/ClusterMirrorRS/ClusterMirrorRS.apk
+    chmod 644 /system/priv-app/ClusterMirrorRS/ClusterMirrorRS.apk
+    chown root:root /system/priv-app/ClusterMirrorRS/ClusterMirrorRS.apk
+
+即便忘了这一步，去掉 oneshot 之后 init 也会自动把守护进程重新拉起（只是会闪断一下）。

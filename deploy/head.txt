@@ -1,0 +1,11 @@
+service clustermirror /system/bin/app_process -Djava.class.path=/system/priv-app/ClusterMirrorRS/ClusterMirrorRS.apk /system/bin com.driver.clustermirror.rs.CaptureServer socket 24680 1920 720 30
+    user root
+    group root graphics input
+    disabled
+
+on boot
+    start clustermirror
+
+on property:sys.boot_completed=1
+    start clustermirror
+

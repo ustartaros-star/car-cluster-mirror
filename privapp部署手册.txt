@@ -1,0 +1,119 @@
+============================================================
+ ClusterMirror RS  priv-app 部署手册（车机旁对照执行）
+ 目标：把 com.driver.clustermirror.rs 装到 /system/priv-app/
+       获取 CAPTURE_VIDEO_OUTPUT 权限，启用"直连镜像"引擎
+ 前提：车机处于【adb 模式】（U 盘模式无 adb，不可用）
+============================================================
+
+【准备】先把 APK 推到车机临时目录
+在电脑 cmd（普通窗口，无需 root）执行：
+
+    adb push C:\Users\raozh\WorkBuddy\2026-10-09-08-30-32\ClusterMirror-v1.20-root-stream.apk /data/local/tmp/ClusterMirrorRS.apk
+
+看到 "1 file pushed" 即成功。
+
+
+【第一步】进入 root shell（手动输密码）
+在电脑 cmd 执行：
+
+    adb shell
+
+屏幕出现  please input verify password:  时，手输密码：
+
+    adb36987
+
+回车后看到提示符从 $ 变成 # ，说明已进入 root。
+（以下所有命令都在这个 # 提示符下执行，不要 exit）
+
+
+【第二步】remount /system 为可写
+在 # 下执行：
+
+    mount -o rw,remount /system
+
+无报错即成功。若报 "read-only" 或 "denied"，先执行：
+    mount -o rw,remount /
+再重试上面那条。
+
+
+【第三步】建 priv-app 目录并拷入 APK
+在 # 下执行（三条依次）：
+
+    mkdir -p /system/priv-app/ClusterMirrorRS
+    cp /data/local/tmp/ClusterMirrorRS.apk /system/priv-app/ClusterMirrorRS/ClusterMirrorRS.apk
+    chmod 644 /system/priv-app/ClusterMirrorRS/ClusterMirrorRS.apk
+
+
+【第四步】写权限白名单（关键，缺了拿不到权限）
+在 # 下整段粘贴执行（从 cat 到 EOF 一起贴）：
+
+    cat > /system/etc/permissions/privapp-permissions-clustermirror-rs.xml << 'EOF'
+    <?xml version="1.0" encoding="utf-8"?>
+    <permissions>
+        <privapp-permissions package="com.driver.clustermirror.rs">
+            <permission name="android.permission.CAPTURE_VIDEO_OUTPUT"/>
+        </privapp-permissions>
+    </permissions>
+    EOF
+
+
+【第五步】验证
+在 # 下执行：
+
+    ls -la /system/priv-app/ClusterMirrorRS/
+    cat /system/etc/permissions/privapp-permissions-clustermirror-rs.xml
+
+应看到：
+  - ClusterMirrorRS.apk 存在，大小约 925272 字节
+  - 白名单内容含 package="com.driver.clustermirror.rs" 和 CAPTURE_VIDEO_OUTPUT
+
+
+【第六步】重启车机
+在 # 下执行：
+
+    reboot
+
+车机重启后，切回【U 盘模式】。
+
+
+============================================================
+【重启后验证】
+============================================================
+1. 打开"仪表盘投屏RS"
+2. 看主界面底部诊断区的这一行：
+
+     直连镜像权限(CAPTURE_VIDEO_OUTPUT)：已授予(priv-app)   ← 成功
+     直连镜像权限(CAPTURE_VIDEO_OUTPUT)：未授予(...)         ← 未生效
+
+3. 若"已授予"：
+   - 引擎选【直连镜像】或【自动】
+   - 点【开始投屏】
+   - 仪表盘应显示中控真实画面（非截屏、低延迟）
+
+4. 若"未授予"：
+   - 多半是签名问题（见下方说明）
+   - 点【导出日志】，把诊断报告发我分析
+
+
+============================================================
+【可能遇到的问题】
+============================================================
+问题1：remount 失败 / system 只读
+  → 先执行  mount -o rw,remount /   再试
+  → 或执行  adb remount （在电脑 cmd，非 root shell 里）
+
+问题2：白名单没生效，权限仍"未授予"
+  → 大概率是签名问题：CAPTURE_VIDEO_OUTPUT 是
+    signature|privileged 权限，要求 App 用平台签名。
+    当前 APK 是 debug 签名，与车机平台 testkey 不一致。
+  → 解决：需要用车机平台证书重新签名 APK。
+    这个等你确认"未授予"后再处理，别急着折腾。
+
+问题3：装了 priv-app 但重启后 App 图标没出现
+  → 确认 APK 在 /system/priv-app/ClusterMirrorRS/ 且权限 644
+  → 确认白名单 XML 无拼写错误（可用 cat 复核）
+  → 尝试再重启一次
+
+============================================================
+拿到结果后告诉我，尤其是"直连镜像权限"那行显示什么。
+============================================================

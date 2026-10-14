@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">仪表盘投屏RS</string>
+
+    <string name="title">仪表盘投屏助手</string>
+    <string name="subtitle">点“开始投屏”，把整个中控画面镜像到仪表盘辅助屏（双引擎）</string>
+
+    <string name="btn_start">开始投屏</string>
+    <string name="btn_stop">停止投屏</string>
+    <string name="btn_refresh">刷新屏幕列表</string>
+    <string name="engine_b_warn">正在使用媒体投影(截屏)投屏</string>
+    <string name="direct_needs_privapp">普通安装无直连权限，改用媒体投影(截屏)投屏</string>
+
+    <string name="status_idle">未在投屏</string>
+    <string name="status_mirroring">正在投屏到仪表盘</string>
+    <string name="status_need_projection_approval">需在弹窗中允许投屏授权</string>
+    <string name="status_direct_denied">直连镜像不可用：请以 priv-app 安装(见 README)，或改用媒体投影</string>
+
+    <string name="label_status">状态</string>
+    <string name="label_target">目标仪表盘屏幕</string>
+    <string name="label_engine">投屏引擎</string>
+    <string name="label_displays">检测到的屏幕</string>
+    <string name="label_autostart">开机自动进入本应用</string>
+    <string name="engine_active">当前引擎</string>
+
+    <string name="engine_auto">自动（优先直连镜像）</string>
+    <string name="engine_direct">直连镜像（非截屏·低延迟·需priv-app）</string>
+    <string name="engine_projection">媒体投影（截屏·普通安装可用）</string>
+    <string name="engine_root_stream">Root 帧流（SurfaceControl·高性能·需已 root·推荐）</string>
+    <string name="engine_root_socket">Root 守护进程（SurfaceControl·开机自启·免su）</string>
+    <string name="engine_root">Root 截屏（screencap·低帧率验证用·需已 root）</string>
+
+    <string name="no_display">未检测到辅助屏(仪表盘)。请确认车机把仪表盘作为第二块安卓显示。</string>
+    <string name="foreground_svc_channel">投屏服务</string>
+    <string name="notification_title">仪表盘投屏运行中</string>
+    <string name="notification_text">正在将车机画面投送到仪表盘</string>
+
+    <string name="label_adjust">画面裁剪</string>
+    <string name="crop_top">上裁剪（像素）</string>
+    <string name="crop_bottom">下裁剪（像素）</string>
+    <string name="crop_left">左裁剪（像素）</string>
+    <string name="crop_right">右裁剪（像素）</string>
+    <string name="btn_reset">复位裁剪</string>
+    <string name="btn_export">导出日志（诊断）</string>
+    <string name="export_q_ok">已导出到 下载/ClusterMirror/</string>
+    <string name="export_path_hint">已保存（可 adb pull 拉取）</string>
+    <string name="export_fail">导出失败</string>
+    <string name="adjust_tip">拖动滑条可裁剪画面四边，裁掉仪表盘四周的工具栏/状态栏，立即生效</string>
+
+    <string name="daemon_label">Root 守护进程</string>
+    <string name="daemon_stop">停止守护进程</string>
+    <string name="daemon_start">启动守护进程</string>
+    <string name="daemon_stopped">守护进程已停止</string>
+    <string name="daemon_started">守护进程已启动</string>
+    <string name="daemon_failed">操作失败（需 root，见日志）</string>
+
+    <string name="direct_surface_label">Surface 直绘（验证 TextureView 上屏，改后需重新投屏）</string>
+</resources>

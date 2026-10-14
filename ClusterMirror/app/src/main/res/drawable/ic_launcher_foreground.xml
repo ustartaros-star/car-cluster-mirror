@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- 左侧屏幕(车机) -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M24,38 a3,3 0 0 1 3,-3 h20 a3,3 0 0 1 3,3 v22 a3,3 0 0 1 -3,3 h-20 a3,3 0 0 1 -3,-3 z M27,42 h19 v18 h-19 z" />
+    <!-- 右侧屏幕(仪表盘) -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M58,38 a3,3 0 0 1 3,-3 h20 a3,3 0 0 1 3,3 v22 a3,3 0 0 1 -3,3 h-20 a3,3 0 0 1 -3,-3 z M61,42 h19 v18 h-19 z" />
+    <!-- 投屏箭头 -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M50,46 h3 v-4 l5,6 -5,6 v-4 h-3 z M57,46 v4 h-3 v-4 z" />
+</vector>

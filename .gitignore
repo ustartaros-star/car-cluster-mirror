@@ -1,0 +1,35 @@
+# ============================================================
+#  禁止入库的内容
+# ============================================================
+
+# ---- 构建产物（clone 后自己编译即可，无需入库）----
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+
+# ---- Gradle / Android 构建缓存 ----
+build/
+.gradle/
+captures/
+.externalNativeBuild/
+.cxx/
+*.iml
+.idea/
+local.properties
+
+# ---- 工作区私有数据（内部笔记，含敏感信息，绝不入库）----
+.workbuddy/
+
+# ---- 本项目的临时 / 备份文件 ----
+*.bak
+*.sysbak
+*.before
+*.orig
+*.log
+
+# ---- 系统垃圾 ----
+Thumbs.db
+Desktop.ini
+.DS_Store
