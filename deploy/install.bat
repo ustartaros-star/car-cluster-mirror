@@ -21,7 +21,10 @@ rem ============================================================
 
 set "DEPLOY=%~dp0"
 set "PROJ=%~dp0.."
-set "DEFAPK=%PROJ%\ClusterMirror\ClusterMirror-v1.31.apk"
+rem APK 目录：优先项目结构，找不到就回退到本脚本所在目录（放到哪都能跑）
+set "APKDIR=%PROJ%\ClusterMirror"
+if not exist "%APKDIR%" set "APKDIR=%~dp0"
+set "DEFAPK=%APKDIR%\ClusterMirror-v1.31.apk"
 set "SH=%DEPLOY%install_new_car.sh"
 set "DIAG=%DEPLOY%diag_daemon.sh"
 set "PWD_TXT=adb36987"
@@ -43,7 +46,7 @@ if not "%~1"=="" set "APK=%~1"
 if defined APK goto HAVE_APK
 
 echo 目录里的 APK（按文件名倒序）：
-dir /b /o-n "%PROJ%\ClusterMirror\*.apk" 2>nul
+dir /b /o-n "%APKDIR%\*.apk" 2>nul
 echo.
 echo 直接回车 = 使用默认： %DEFAPK%
 set /p APK=或粘贴其它 APK 的完整路径后回车：
