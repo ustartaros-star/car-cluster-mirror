@@ -33,3 +33,8 @@ local.properties
 Thumbs.db
 Desktop.ini
 .DS_Store
+
+# 临时取证/调试产物（不入库）
+.tmp_test/
+deploy/diag_capture.bat
+deploy/diag_out/
