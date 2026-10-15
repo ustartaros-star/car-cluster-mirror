@@ -27,6 +27,18 @@ public class MirrorFrameView extends View {
     private Surface mDirectSurface;
     private final Rect mDstRect = new Rect();
 
+    // ------------------------------------------------------------------
+    // 帧率探针（v1.35）：实车反馈「跟手性和以前差不多」但没有任何数字，
+    // 这里分别统计【送帧】和【上屏】两个速率，每 3 秒写一行 [帧率] 日志。
+    //   送帧 = setFrame 被调用的频率（源头给了多少帧）
+    //   上屏 = onDraw / drawToSurface 真正执行的频率（仪表盘真正画了多少帧）
+    // 两者差距大 → 瓶颈在 View 绘制/合成；两者都低 → 瓶颈在采集侧。
+    // ------------------------------------------------------------------
+    private static final long FPS_WINDOW_MS = 3000L;
+    private long mFpsWindowStartMs;
+    private int mSentFrames;
+    private int mPaintedFrames;
+
     public MirrorFrameView(Context context) {
         super(context);
         setWillNotDraw(false);
@@ -41,12 +53,34 @@ public class MirrorFrameView extends View {
     public void setFrame(Bitmap bitmap, Matrix matrix) {
         mBitmap = bitmap;
         if (matrix != null) mMatrix.set(matrix);
+        mSentFrames++;
         // 若配置了直绘 Surface，直接锁定 Surface 的 Canvas 绘制（后台线程安全）
         if (mDirectSurface != null && bitmap != null && !bitmap.isRecycled()) {
             drawToSurface(bitmap);
             return;
         }
         invalidate();
+        reportFpsTick("软绘(onDraw)");
+    }
+
+    /** 每满一个统计窗口就写一行帧率日志，并把窗口清零。 */
+    private void reportFpsTick(String path) {
+        long now = android.os.SystemClock.uptimeMillis();
+        if (mFpsWindowStartMs == 0L) {
+            mFpsWindowStartMs = now;
+            return;
+        }
+        long span = now - mFpsWindowStartMs;
+        if (span < FPS_WINDOW_MS) return;
+        float sent = mSentFrames * 1000f / span;
+        float painted = mPaintedFrames * 1000f / span;
+        DiagnosticLog.append("[FPS] 引擎=" + MirrorService.getActiveEngine() + " 路径=" + path
+                + " 送帧=" + String.format(java.util.Locale.US, "%.1f", sent) + "fps"
+                + " 上屏=" + String.format(java.util.Locale.US, "%.1f", painted) + "fps"
+                + " 窗口=" + span + "ms 送帧数=" + mSentFrames + " 上屏帧数=" + mPaintedFrames);
+        mFpsWindowStartMs = now;
+        mSentFrames = 0;
+        mPaintedFrames = 0;
     }
 
     private void drawToSurface(Bitmap bmp) {
@@ -62,11 +96,13 @@ public class MirrorFrameView extends View {
             } finally {
                 s.unlockCanvasAndPost(c);
             }
+            mPaintedFrames++;
             if (!mDrawnLogged) {
                 mDrawnLogged = true;
                 Log.i(TAG, "已直绘到 Surface 首帧 " + bmp.getWidth() + "x" + bmp.getHeight());
                 DiagnosticLog.append("已直绘到 TextureView Surface 首帧 (" + bmp.getWidth() + "x" + bmp.getHeight() + ")");
             }
+            reportFpsTick("直绘(Surface)");
         } catch (Throwable t) {
             Log.w(TAG, "drawToSurface failed: " + t.getMessage());
         }
@@ -77,6 +113,7 @@ public class MirrorFrameView extends View {
         super.onDraw(canvas);
         if (mBitmap != null && !mBitmap.isRecycled()) {
             canvas.drawBitmap(mBitmap, mMatrix, null);
+            mPaintedFrames++;
             if (!mDrawnLogged) {
                 mDrawnLogged = true;
                 DiagnosticLog.append("MirrorFrameView.onDraw 已绘制首帧 (" + mBitmap.getWidth() + "x" + mBitmap.getHeight() + ")");

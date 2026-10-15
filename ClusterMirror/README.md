@@ -172,7 +172,26 @@ ClusterMirror/
 
 ## 版本记录
 
-- v1.11（当前）：**根因修复——仪表盘画面改用 Presentation（应用窗口层）而非悬浮窗**。
+- v1.35-logfix（当前）：**日志取证能力修复 + 帧率探针 + 无帧看门狗**。versionCode 27。
+  - **修"实车取不到日志"的三个根因**：① App 侧日志刷盘周期 30s → **5s**，并新增"关键行立即刷盘"；
+    ② 关键日志标记改成 **ASCII**（`[ENG]`/`[CHK]`/`[FPS]`/`[T2]`/`[ERR]`）——
+    原先用中文标记，`adb logcat` 是 UTF-8 而批处理控制台是 GBK，`findstr` 中文永远匹配不到；
+    ③ 脚本取日志时序从"投屏前"改成"投屏后"。
+  - 新增**通用无帧看门狗** `armNoFrameWatchdog()`：虚拟显示启动后 8 秒内若一次帧回调都没有，
+    明确落一条 `[T2] ❌ ...无任何帧回调` —— 用于把"虚拟显示没输出"与"有帧但画面黑"彻底分开
+    （此前两者在日志里长得一样，只能靠猜）。
+  - 新增**帧率探针**：`MirrorFrameView` 统计「送帧 fps」与「上屏 fps」，每 3 秒输出一行 `[FPS]`，
+    用于量化"跟手性"而不是靠感觉；两者差值可定位瓶颈在采集侧还是绘制侧。
+  - 修正误导文案：原先把任何引擎的首帧/检测日志都写成"普通 AUTO_MIRROR"；
+    新增 `virtualDisplayModeName()` / `engineDisplayName()`，日志里现在能看出到底是哪个引擎。
+  - T2 文案改成「【安全虚拟显示实验】」，避免与"投屏失败"混淆。
+- v1.34-jpeg：修复 `SurfaceControl.screenshot` 返回 `Config#HARDWARE` 位图导致的崩溃
+  （不支持 `getPixel`/`copyPixelsToBuffer`/`compress`，必须先 `copy(ARGB_8888)`）；
+  每帧独立 try/catch，单帧异常不再打断整条流；守护进程日志落盘改 GBK。versionCode 26。
+- v1.33-jpeg：传输改 JPEG（守护进程侧压缩 + App 侧 `inBitmap` 复用）、静止帧跳过、参数可调。
+- v1.32-t2：T2 测试版 —— 安全虚拟显示（`VIRTUAL_DISPLAY_FLAG_SECURE`）优先 + 5 秒无帧自动回退
+  + 结果自报三通道（仪表盘占位文字 / 状态广播 / 落盘 `t2_result.txt`）。
+- v1.11：**根因修复——仪表盘画面改用 Presentation（应用窗口层）而非悬浮窗**。
   实车确认：UNI-V 仪表盘是 HDMI 管线转发，只转发应用窗口层内容、不转发 overlay 层——
   此前 TYPE_APPLICATION_OVERLAY 悬浮窗导致“App 显示正在投屏、物理仪表盘却显示车载高德”（投影源是高德、镜像窗口没上屏）。
   改为 Presentation（与 DiPlay ClusterMapPresentation 同机制）后镜像窗口进入应用窗口层，HDMI 管线可正常转发；
@@ -200,3 +219,13 @@ ClusterMirror/
 - 直连镜像（引擎A）与媒体投影（引擎B）都会在投 DRM 保护画面（如个别视频App）时显示黑屏，属系统安全限制。
 - 整屏镜像的是车机主屏的合成输出；若车机本身把仪表盘分给系统级导航，二者会叠加，属预期。
 - 若你的车机厂商固件把 `CAPTURE_VIDEO_OUTPUT` 改为仅平台签名可用，则引擎A需平台签名，此时用引擎B。
+
+### 已实测澄清的两条（2026-10-15）
+
+- **本车主屏并非"整屏 FLAG_SECURE 不可抓"**。此前"`FLAG_SECURE` 导致虚拟显示只能拿到黑帧"的结论**不成立**：
+  ① `screenrecord`（同属"非安全虚拟显示"）能解出真实的工程模式界面（平均亮度 138、极暗像素 0%）；
+  ② 「直连镜像」（`createVirtualDisplay(AUTO_MIRROR)`）实车**出图**。
+  → 结论：**普通 `AUTO_MIRROR` 虚拟显示在本车可用**，`FLAG_SECURE` 那条路（T2 实验）反而是不通的。
+- **`CAPTURE_VIDEO_OUTPUT`（`signature|privileged`）不需要平台签名**：
+  本工程 APK 用 debug 签名，装在 `/system/priv-app/` 下即被授予，实车出图可证。
+  这是 `privileged` 那一半生效；本车 `ro.control_privapp_permissions = log`（不强制），**也不需要白名单 XML**。

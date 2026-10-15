@@ -9,9 +9,9 @@ rem           从而彻底去掉 root 守护进程。
 rem
 rem  双击本文件即可，全程免手输密码（adb root + 管道喂口令）。
 rem
-rem  流程：检查 adb → 选 APK → 选设备 → 推送 → adb root/remount
-rem        → 执行 install_t2.sh（装 priv-app + 白名单 + 移除守护进程 + 装数据区）
-rem        → 等重启 → 【验证特权权限是否真的授予】→ 启动 App
+rem  流程：检查 adb -> 选 APK -> 选设备 -> 推送 -> adb root/remount
+rem        -> 执行 install_t2.sh（装 priv-app + 白名单 + 移除守护进程 + 装数据区）
+rem        -> 等重启 -> 【验证特权权限是否真的授予】-> 启动 App
 rem
 rem  用法：install_t2.bat                         （默认 v1.32-t2）
 rem        install_t2.bat "D:\某个\其它版本.apk"   （直接指定 APK）
@@ -133,7 +133,7 @@ echo ============================================================
 echo   [X] CAPTURE_SECURE_VIDEO_OUTPUT 未授予！
 echo ============================================================
 echo   含义：这台车机的 ROM 不按 AOSP 的 Android 9 规则给 priv-app 授予该权限，
-echo         因此「安全虚拟显示」这条路走不通 → T2 失败。
+echo         因此「安全虚拟显示」这条路走不通 -> T2 失败。
 echo   （可先把上面的完整权限输出发我确认，再决定回滚。）
 echo.
 echo   回滚：重跑 deploy\install_new_car.sh 恢复守护进程方案。
@@ -164,11 +164,11 @@ echo   ---- 装完数据区后的权限复核 ----
 findstr /i "CAPTURE_VIDEO_OUTPUT CAPTURE_SECURE_VIDEO_OUTPUT" "%TMPF%\perm2.txt"
 findstr /c:"CAPTURE_SECURE_VIDEO_OUTPUT: granted=true" "%TMPF%\perm2.txt" >nul
 if errorlevel 1 goto ICON_LOST
-echo   [OK] 权限仍在 → 既有图标、又有特权权限，最理想。
+echo   [OK] 权限仍在 -> 既有图标、又有特权权限，最理想。
 goto SKIP_ICON
 
 :ICON_LOST
-echo   [!] 特权权限已丢失 → 说明"数据区覆盖安装"会顶掉特权身份。
+echo   [!] 特权权限已丢失 -> 说明"数据区覆盖安装"会顶掉特权身份。
 echo      两个选择：
 echo        A) 卸载数据区那份恢复权限： adb shell pm uninstall %PKG%  然后重启
 echo        B) 不用图标，靠 App 的「开机自启」自动拉起（日常反而更省事）
@@ -194,19 +194,19 @@ echo    1) 确认 App 已打开。诊断区第一行应显示：
 echo         【T2 测试结论】T2 前置通过：已持有 CAPTURE_SECURE_VIDEO_OUTPUT...
 echo       并确认这一行：
 echo         安全虚拟显示权限(CAPTURE_SECURE_VIDEO_OUTPUT)：已授予 [OK]
-echo       若是「未授予 [X]」→ 不用往下做了，直接把 App 界面截图发我。
+echo       若是「未授予 [X]」-> 不用往下做了，直接把 App 界面截图发我。
 echo.
 echo    2) 拔掉数据线，把车机切到【U 盘模式】
 echo.
 echo    3) 打开「仪表盘投屏RS」，点【开始投屏】
 echo.
 echo    4) 等 5~10 秒，看仪表盘：
-echo         - 出画面     → T2 成功
-echo         - 还是占位文字 → 占位文字会直接写出结论（[OK]/[X] 开头），
+echo         - 出画面     -> T2 成功
+echo         - 还是占位文字 -> 占位文字会直接写出结论（[OK]/[X] 开头），
 echo                         App 状态栏也会同步显示同一句话
 echo.
 echo    5) 记下结论后，把车机切回【adb 模式】、插上数据线，
-echo       双击 deploy\collect_t2_log.bat —— 自动取回结果与完整日志。
+echo       双击 deploy\collect_t2_log.bat ---- 自动取回结果与完整日志。
 echo.
 echo   另外：结论已自动落盘，U 盘模式下可用车机文件管理器直接打开：
 echo     /sdcard/Android/data/%PKG%/files/diagnostic-reports/t2_result.txt
@@ -218,7 +218,7 @@ rem ---------- 超时 ----------
 :AUTO_TIMEOUT
 echo.
 echo   等待重启超时。请确认车机屏幕已亮、数据线插好，然后手动跑：
-echo     adb shell  (输密码) → su (再输密码) → sh /data/local/tmp/diag_daemon.sh
+echo     adb shell  (输密码) -> su (再输密码) -> sh /data/local/tmp/diag_daemon.sh
 echo.
 pause
 goto :EOF

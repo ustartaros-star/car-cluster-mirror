@@ -31,6 +31,26 @@
 
 ---
 
+## 📍 当前进度（2026-10-15）
+
+| 项 | 状态 |
+|---|---|
+| 当前版本 | **v1.35-logfix**（versionCode 27） |
+| 上一轮实车最大发现 | **「直连镜像」（`createVirtualDisplay(AUTO_MIRROR)`）在本车能拿到真实画面** —— 这条路**不需要守护进程 / init.aee.rc / 重启车机** |
+| 因此架构可以简化 | 若「媒体投影」也可用 → priv-app + 白名单 + init.aee.rc + 重启 **四样全砍**；<br>若只有「直连镜像」可用 → **只留 priv-app**，砍掉 init.aee.rc + 白名单 + 重启 |
+| 待钉死的唯一问题 | **MediaProjection 到底能拿到画面，还是被 ROM 屏蔽**（`test_mp.bat` 一轮回答） |
+| 你要做的事 | 看 [`docs/实车验证清单.md`](docs/实车验证清单.md)（实车操作总清单，唯一权威版） |
+| 为什么这么改 | 看 [`docs/本轮实车结论与下一步.md`](docs/本轮实车结论与下一步.md) |
+
+**最快路径（3 步）**：
+```
+deploy\update_app.bat   → 更新到 v1.35（不更新取不到新版日志）
+deploy\test_mp.bat      → 两个引擎各跑一遍，各取一份 logcat
+把桌面 cm_mp_test\ 的两份 logcat 发回
+```
+
+---
+
 ## 目录结构
 
 ```
@@ -44,15 +64,37 @@ deploy/                   部署与安装
   ├─ install.bat            Windows 一键安装（自动 push → 安装 → 校验）
   ├─ install_new_car.sh     车机端一键安装脚本（真正干活的）
   ├─ update_app.bat / update_app.sh  ★ 热更新（换 APK + 重启守护进程，不重启车机；bat 为单文件版）
+  │                                   ★ v1.35 修时序：改成「你测完再取日志」，并补采 logcat
   ├─ recon.bat              ★ 环境侦察（adb 模式下一次性采集所有关键环境信息，单文件）
-  ├─ test_mp.bat            ★ 媒体投影(MediaProjection)可用性一键测试（单文件）
+  ├─ test_mp.bat            ★★ 引擎对比测试（v1.35 重写）：直连镜像 + 媒体投影各跑一轮、
+  │                            各取一份 logcat，直接给出「能不能用」的确定结论
+  ├─ collect_all.bat        ★ 一键取证（v1.35 新增，只读不改）：logcat/App日志/结论/首帧/环境快照
+  ├─ logconv.py             ★ 日志编码转换（v1.35 新增）：UTF-8 → GBK，解决控制台中文乱码
   ├─ diag_daemon.sh         守护进程状态诊断
   ├─ fix_daemon_autostart.sh 老车自启修复（仅旧版安装需要）
   ├─ head.txt / 守护进程自启修复说明.txt
   ├─ start_app.bat          免密启动 App（adb shell 有密码门，需管道喂口令）
   └─ 【T2 实验】T2测试安装说明.txt / install_t2.bat / install_t2.sh
-                collect_t2_log.bat（切回 adb 后取日志）/ start_app.bat（免密启动 App）
+                collect_t2_log.bat（切回 adb 后取日志）
                             验证"安全虚拟显示能否替代守护进程"（三段式：装→U盘模式测→取日志）
+                            ※ 已被 test_mp.bat 取代，仅供对照
+
+> 📌 **日志标记约定（v1.35 起，重要）**
+> App 侧所有关键日志的标记都是 **ASCII**，`findstr` / `grep` 可以直接匹配，
+> 不受控制台代码页影响（Android 日志是 UTF-8，Windows 控制台默认 GBK —— 用中文词永远匹配不到，踩过）：
+>
+> | 标记 | 含义 |
+> |---|---|
+> | `[ENG]` | 引擎切换 / 启动 |
+> | `[CHK]` | 帧内容检测（平均亮度 / 黑色占比 / 判定） |
+> | `[FPS]` | 帧率（送帧 fps / 上屏 fps） |
+> | `[T2]`  | 安全虚拟显示实验 + 无帧看门狗 |
+> | `[ERR]` | 异常 / 失败（原先是 `! ` 前缀） |
+>
+> 抓日志一行命令（adb 模式）：
+> ```bat
+> adb shell logcat -d -s ClusterMirror/Log:V
+> ```
 
 > ⚠️ **维护注意（重要，踩过坑）**
 > `deploy/` 与根目录下的 **`.bat` 文件是 GBK(cp936) 编码 + CRLF 行尾**，且内部用 `chcp 936`。
@@ -61,23 +103,34 @@ deploy/                   部署与安装
 > - `chcp 65001` + UTF-8 中文 → cmd 重读批处理时字节错位，会把 `rem`/`echo` 行从中间截断，
 >   残段被当命令执行（实测复现）。
 >
-> 因此：**不要用 UTF-8 编辑器直接改这些 .bat**。要改就整份重写后再转码：
+> 因此：**不要用 UTF-8 编辑器直接改这些 .bat**。项目里带了一个转换器，
+> 改完（改 UTF-8 源文件）跑一次就自动归一化：
+> ```bash
+> python .tmp_test/to_gbk_bat.py deploy          # UTF-8 → GBK + CRLF
+> ```
+> 手工版：
 > ```bash
 > sed -i 's/chcp 65001 >nul/chcp 936 >nul/' x.bat
 > iconv -f UTF-8 -t GBK x.bat > x.gbk && mv x.gbk x.bat
 > sed -i 's/\r$//' x.bat && sed -i 's/$/\r/' x.bat
 > ```
-> ⚠️ **还有一个坑（踩过）**：用 `sed -i` 直接改这些文件会**把 CRLF 弄丢**，
-> 之后 cmd 会再次报「命令语法不正确」。改完务必用
-> `od -c x.bat | grep -c '\\r'` 确认 CR 还在（应远大于 0），丢了就重跑上面的转码。
-> 另外 GBK 不支持 `✅❌⚠★✔` 等字符，正文里请用 `[OK]/[X]/[!]/*` 代替。
+> ⚠️ **还有一个坑（踩过两次）**：用 `sed -i` 或用 Python 的文本模式
+> （`open(f, encoding='gbk')` 读 + `open(f,'w',newline='')` 写）改这些文件，
+> **会把 CRLF 弄丢**，之后 cmd 会再次报「命令语法不正确」。
+> 正确写法是**按字节读写、显式写 CRLF**（见 `to_gbk_bat.py`）。
+> 改完务必确认：
+> ```bash
+> od -c x.bat | grep -c '\r'     # 应与行数相等
+> ```
+> 另外 GBK 不支持 `✅❌⚠★✔≥→` 等字符，正文里请用 `[OK]/[X]/[!]/*/>=/->` 代替。
 
 docs/                     技术文档
+  ├─ 本轮实车结论与下一步.md     ★★ 最新（2026-10-15）：直连镜像出图 = 突破；日志取不到的三个根因；架构三种结局
+  ├─ 实车验证清单.md             ★★ 实车操作总清单（你要做的全部事情，唯一权威版）
   ├─ 截屏链路评估与优化方案.md   ★ 截屏成本拆解 + 备选捕获通道 + 录屏方案 + 验证计划
   ├─ 去守护进程改造方案.md       ★ 目标架构（App 内虚拟显示）+ 延迟归因 + 分阶段改造
   ├─ 去特权化路径评估.md         ★ 能否砍掉 priv-app/白名单/init.aee.rc/重启（含判定实验）
   ├─ JPEG传输改造与实车验证.md   ★ v1.33 传输改造说明 + 实车验证步骤 + 回滚
-  ├─ 实车验证清单.md             ★ 所有待实车验证项汇总（按 adb/U盘 模式分组）
   ├─ 实车侦察结果与发现.md       ★ 2026-10-15 实车侦察（含 userdebug/test-keys 重大发现）
   └─ 竞品分析_UNIV_ADB_Manager.md ★ 同类 App 架构对比（shell+ADB 路线 / JPEG 传输）
 

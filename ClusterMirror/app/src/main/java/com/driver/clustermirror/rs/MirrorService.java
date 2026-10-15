@@ -82,6 +82,10 @@ public class MirrorService extends Service {
     private volatile boolean mDirectSecureMode;
     /** T2 测试：安全模式的无帧回退是否已挂（防重复挂）。 */
     private boolean mDirectFallbackArmed;
+    /** v1.35：通用「N 秒内无任何帧回调」看门狗（direct / media_projection 共用）。 */
+    private Runnable mNoFrameWatchdog;
+    /** 看门狗等待时长。 */
+    private static final long NO_FRAME_WATCHDOG_MS = 8000L;
     /** 复用像素缓冲，避免每帧分配（138 万 int）造成 GC 压力。 */
     private int[] mPixelBuf;
     private static final long FRAME_INTERVAL_MS = 33L; // ~30fps，控制渲染负载，防卡死
@@ -111,8 +115,13 @@ public class MirrorService extends Service {
     /** 守护进程监听端口（与 CaptureServer socket 模式、init.rc 脚本保持一致）。 */
     private static final int DAEMON_PORT = 24680;
 
-    /** 自动写日志：每 30s 把内存日志刷到 /data/data 下的固定 live 文件(覆盖，有上限)。 */
-    private static final long AUTO_LOG_INTERVAL_MS = 30000L;
+    /**
+     * 自动写日志：把内存日志刷到 /data/data 下的固定 live 文件(覆盖，有上限)。
+     * v1.35 起周期由 30s 降到 5s —— 实车反馈「点完开始投屏就去取日志，文件是空的」，
+     * 30 秒的周期对短流程取证太慢。同时 DiagnosticLog 的关键行会直接调用本 Runnable
+     * 立即刷盘（见 DiagnosticLog.setFlushHook）。
+     */
+    private static final long AUTO_LOG_INTERVAL_MS = 5000L;
     private final Runnable mAutoLogRunnable = new Runnable() {
         @Override
         public void run() {
@@ -231,10 +240,21 @@ public class MirrorService extends Service {
         createNotificationChannel();
         sInstance = this;
         mProjectionManager = (MediaProjectionManager) getSystemService(Context.MEDIA_PROJECTION_SERVICE);
-        DiagnosticLog.append("MirrorService 创建");
-        // 启动自动写日志（不用等点“导出日志”按钮）
+        DiagnosticLog.append("[诊断] MirrorService 创建");
+        // 关键行立即刷盘：DiagnosticLog 命中关键词时会调用本钩子（内部 post 到主线程，见 FlushNowRunnable）。
+        DiagnosticLog.setFlushHook(mFlushNowRunnable);
+        // 启动自动写日志（不用等点“导出日志”按钮），v1.35 起为 5 秒一次
         mHandler.postDelayed(mAutoLogRunnable, AUTO_LOG_INTERVAL_MS);
     }
+
+    /** 立即刷盘的钩子实现：只负责调度，真正的文件 I/O 走 mAutoLogRunnable。 */
+    private final Runnable mFlushNowRunnable = new Runnable() {
+        @Override
+        public void run() {
+            mHandler.removeCallbacks(mAutoLogRunnable);
+            mHandler.post(mAutoLogRunnable);
+        }
+    };
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
@@ -316,7 +336,7 @@ public class MirrorService extends Service {
             DiagnosticLog.append("发送 incall 投影激活序列");
             InCallClusterBridge.openProjection(this);
         } else {
-            DiagnosticLog.append("! incall 交互服务不可用，投影激活未发送");
+            DiagnosticLog.append("[ERR] incall 交互服务不可用，投影激活未发送");
         }
 
         mClusterDisplay = DisplayHelper.findClusterDisplay(this);
@@ -455,7 +475,7 @@ public class MirrorService extends Service {
     }
 
     private void startEngine() {
-        DiagnosticLog.append("选择引擎，请求=" + mRequestedEngine);
+        DiagnosticLog.append("[ENG] 用户请求引擎=" + mRequestedEngine);
 
         // 首选：root 守护进程帧流（init.rc 开机启动，App 连本地 socket，免 su 免密码）。
         // v1.33 起守护进程改用 JPEG 传输（体积远小于裸 RGBA）。
@@ -525,7 +545,7 @@ public class MirrorService extends Service {
             mRootHandler = new Handler(mRootThread.getLooper());
             setEngineActive("root_capture");
             setRunning(true, sTargetSummary);
-            DiagnosticLog.append("root 截屏引擎启动 -> " + sTargetSummary + " (su=" + RootScreenSource.findSu() + ")");
+            DiagnosticLog.append("[ENG] root 截屏引擎已启动 -> " + sTargetSummary + " (su=" + RootScreenSource.findSu() + ")");
             updateStatus("root 截屏启动，" + mMirrorW + "x" + mMirrorH + "，等待画面...");
             mRootHandler.post(mRootCaptureRunnable);
             return true;
@@ -569,14 +589,14 @@ public class MirrorService extends Service {
                 } else {
                     if (!mFrameErrorLogged) {
                         mFrameErrorLogged = true;
-                        DiagnosticLog.append("! root 截屏返回 null（可能 su 需密码或路径不对）");
+                        DiagnosticLog.append("[ERR] root 截屏返回 null（可能 su 需密码或路径不对）");
                         updateStatus("root 截屏失败：未取到画面");
                     }
                 }
             } catch (Throwable t) {
                 if (!mFrameErrorLogged) {
                     mFrameErrorLogged = true;
-                    DiagnosticLog.append("! root 截屏异常: " + t.getMessage());
+                    DiagnosticLog.append("[ERR] root 截屏异常: " + t.getMessage());
                 }
             }
             long cost = SystemClock.uptimeMillis() - start;
@@ -594,7 +614,7 @@ public class MirrorService extends Service {
             mSocketSource = new SocketFrameSource();
             setEngineActive("root_socket");
             setRunning(true, sTargetSummary);
-            DiagnosticLog.append("root 守护进程帧流引擎启动(socket) -> " + sTargetSummary);
+            DiagnosticLog.append("[ENG] root 守护进程帧流已启动(socket) -> " + sTargetSummary);
             updateStatus("连接 root 捕获守护进程...");
             mSocketSource.start("127.0.0.1", DAEMON_PORT, mSocketCallback);
             return true;
@@ -659,7 +679,7 @@ public class MirrorService extends Service {
             mHandler.post(new Runnable() {
                 @Override
                 public void run() {
-                    DiagnosticLog.append("! root 守护进程错误: " + msg);
+                    DiagnosticLog.append("[ERR] root 守护进程错误: " + msg);
                     if (!mSocketGotFrame && !mSocketFallbackDone) {
                         // 首帧前失败：守护进程没起/端口不通，降级 root 帧流（su 拉起）
                         mSocketFallbackDone = true;
@@ -742,7 +762,7 @@ public class MirrorService extends Service {
             mHandler.post(new Runnable() {
                 @Override
                 public void run() {
-                    DiagnosticLog.append("! root 帧流错误: " + msg);
+                    DiagnosticLog.append("[ERR] root 帧流错误: " + msg);
                     if (!mRootStreamGotFrame && !mRootStreamFallbackDone) {
                         // 首帧前失败：助手进程没起来/被 ROM 拒绝，降级 screencap 循环兜底
                         mRootStreamFallbackDone = true;
@@ -778,14 +798,15 @@ public class MirrorService extends Service {
      *  若 5 秒内无任何帧回调，自动回退普通 AUTO_MIRROR 再试一次，并在日志里明确标注结果。 */
     private boolean tryStartDirect() {
         if (AppPrefs.hasSecureCapturePermission(this)) {
-            reportT2("T2 前置通过：已持有 CAPTURE_SECURE_VIDEO_OUTPUT，开始尝试安全虚拟显示");
+            reportT2("【安全虚拟显示实验】前置通过：已持有 CAPTURE_SECURE_VIDEO_OUTPUT，开始尝试 FLAG_SECURE");
             if (startDirectInternal(DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR
                     | DisplayManager.VIRTUAL_DISPLAY_FLAG_SECURE, true)) {
                 return true;
             }
             DiagnosticLog.append("[T2] 安全虚拟显示创建失败 → 回退普通 AUTO_MIRROR");
         } else {
-            reportT2("❌ T2 失败(前置)：未持有 CAPTURE_SECURE_VIDEO_OUTPUT —— 请确认 priv-app 已装 + 白名单 XML 已写 + 已重启");
+            reportT2("【安全虚拟显示实验】前置不满足：未持有 CAPTURE_SECURE_VIDEO_OUTPUT（需 priv-app + 白名单），"
+                    + "跳过本实验，直接走普通 AUTO_MIRROR");
             DiagnosticLog.append("[T2] 未持有 CAPTURE_SECURE_VIDEO_OUTPUT → 只能走普通 AUTO_MIRROR");
         }
         return startDirectInternal(DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, false);
@@ -797,6 +818,8 @@ public class MirrorService extends Service {
             if (mVirtualDisplay != null) return true;
             ensureImageReader();
             mDirectSecureMode = secure;
+            mImageCallbackLogged = false;
+            mFrameSeq = 0;
             DisplayManager dm = (DisplayManager) getSystemService(Context.DISPLAY_SERVICE);
             mVirtualDisplay = createVirtualDisplayCompat(dm, "ClusterMirrorDirect",
                     mMirrorW, mMirrorH, mMirrorDpi, mImageReader.getSurface(), flags);
@@ -808,6 +831,7 @@ public class MirrorService extends Service {
             reportT2("T2 进行中：已启动[" + mode + "]，等待主屏画面…（最多等 5 秒）");
             Log.d(TAG, "direct mirror started (" + mode + ") -> display " + sTargetSummary);
             if (secure) armDirectSecuralFallback();
+            else armNoFrameWatchdog("直连镜像(AUTO_MIRROR)"); // 普通模式也挂看门狗，避免"没帧"与"黑帧"混淆
             return true;
         } catch (Throwable t) {
             Throwable cause = (t instanceof java.lang.reflect.InvocationTargetException)
@@ -829,6 +853,36 @@ public class MirrorService extends Service {
         }
     }
 
+    /**
+     * v1.35 通用看门狗：虚拟显示启动后 N 秒内若【一次帧回调都没有】，明确落一条结论。
+     *
+     * 为什么需要它：实车反馈「媒体投影是黑屏」，但「黑屏」既可能是①虚拟显示根本没输出，
+     * 也可能是②有帧但内容是黑的。没有这一行日志，两者无法区分，只能靠猜。
+     * 本看门狗负责区分①，analyzeFrameContent() 负责区分②。
+     */
+    private void armNoFrameWatchdog(final String engineTag) {
+        cancelNoFrameWatchdog();
+        mNoFrameWatchdog = new Runnable() {
+            @Override
+            public void run() {
+                if (mImageCallbackLogged) return; // 已出帧，看门狗作废
+                long sec = NO_FRAME_WATCHDOG_MS / 1000L;
+                DiagnosticLog.append("[T2] ❌ " + engineTag + "：启动后 " + sec
+                        + " 秒内一次帧回调都没有 → 该虚拟显示在本车无任何输出（不是「画面黑」，是「没帧」）");
+                reportT2("❌ 画面检测失败：[" + engineTag + "] 启动后 " + sec
+                        + " 秒无任何帧回调 → 虚拟显示无输出");
+            }
+        };
+        mHandler.postDelayed(mNoFrameWatchdog, NO_FRAME_WATCHDOG_MS);
+    }
+
+    private void cancelNoFrameWatchdog() {
+        if (mNoFrameWatchdog != null) {
+            mHandler.removeCallbacks(mNoFrameWatchdog);
+            mNoFrameWatchdog = null;
+        }
+    }
+
     /** T2：安全虚拟显示 5 秒内没有任何 ImageReader 帧回调 → 判定不可用，回退普通模式。 */
     private void armDirectSecuralFallback() {
         if (mDirectFallbackArmed) return;
@@ -838,8 +892,8 @@ public class MirrorService extends Service {
             public void run() {
                 if (mImageCallbackLogged || !mDirectSecureMode) return; // 已出帧或已切换，不用回退
                 DiagnosticLog.append("[T2] 安全虚拟显示 5 秒内无任何帧回调 → 判定不可用，回退普通 AUTO_MIRROR");
-                reportT2("❌ T2 失败：安全虚拟显示 5 秒内无任何帧 → 已回退普通 AUTO_MIRROR"
-                        + "（说明 VIRTUAL_DISPLAY_FLAG_SECURE 在本车不起作用）");
+                reportT2("【安全虚拟显示实验】结论：FLAG_SECURE 在本车 5 秒内无任何帧 → 不可用，"
+                        + "已自动回退普通 AUTO_MIRROR（这个结论不代表投屏失败，请看随后的一帧检测结果）");
                 teardownDirect();
                 startDirectInternal(DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, false);
             }
@@ -848,6 +902,7 @@ public class MirrorService extends Service {
 
     /** 只拆 direct 相关的虚拟显示/ImageReader，不动其它引擎。 */
     private void teardownDirect() {
+        cancelNoFrameWatchdog();
         if (mVirtualDisplay != null) {
             try {
                 mVirtualDisplay.release();
@@ -901,7 +956,7 @@ public class MirrorService extends Service {
                 mProjection = mProjectionManager.getMediaProjection(mProjectionResultCode, mProjectionData);
             }
             if (mProjection == null) {
-                DiagnosticLog.append("! getMediaProjection 返回 null（授权数据无效）");
+                DiagnosticLog.append("[ERR] getMediaProjection 返回 null（授权数据无效）");
                 setRunning(false, "媒体投影授权数据无效");
                 stopSelf();
                 return;
@@ -914,14 +969,18 @@ public class MirrorService extends Service {
                     DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
                     mImageReader.getSurface(), null, mHandler);
             if (mVirtualDisplay == null) {
-                DiagnosticLog.append("! createVirtualDisplay 返回 null（AUTO_MIRROR 失败）");
+                DiagnosticLog.append("[ERR] createVirtualDisplay 返回 null（AUTO_MIRROR 失败）");
                 setRunning(false, "虚拟显示创建失败(null)");
                 stopSelf();
                 return;
             }
             setEngineActive("media_projection");
             setRunning(true, sTargetSummary);
-            DiagnosticLog.append("媒体投影启动(ImageReader 渲染) -> " + sTargetSummary);
+            mImageCallbackLogged = false;
+            mFrameSeq = 0;
+            armNoFrameWatchdog("媒体投影(MediaProjection)");
+            DiagnosticLog.append("[ENG] 媒体投影已启动(ImageReader 渲染) -> " + sTargetSummary
+                    + "，" + mMirrorW + "x" + mMirrorH + "@" + mMirrorDpi + "dpi");
             updateStatus("媒体投影启动，" + mMirrorW + "x" + mMirrorH + "，等待主屏画面...");
             Log.d(TAG, "media projection started (image-reader) -> display " + sTargetSummary);
             android.widget.Toast.makeText(this, R.string.engine_b_warn, android.widget.Toast.LENGTH_LONG).show();
@@ -948,8 +1007,10 @@ public class MirrorService extends Service {
         if (mImageReader == null) return;
         if (!mImageCallbackLogged) {
             mImageCallbackLogged = true;
-            String mode = mDirectSecureMode ? "安全虚拟显示(FLAG_SECURE)" : "普通 AUTO_MIRROR";
-            DiagnosticLog.append("[T2] 收到首帧回调，模式=" + mode + "（虚拟显示有输出，渲染线程）");
+            cancelNoFrameWatchdog();
+            String mode = virtualDisplayModeName();
+            DiagnosticLog.append("[T2] 收到首帧回调，引擎=" + sActiveEngine + "，模式=" + mode
+                    + "（虚拟显示有输出，渲染线程）");
             updateStatus("[" + mode + "] 已收到首帧，正在检测画面内容…");
         }
         long now = SystemClock.uptimeMillis();
@@ -960,7 +1021,7 @@ public class MirrorService extends Service {
             if (image == null) {
                 if (!mFrameErrorLogged) {
                     mFrameErrorLogged = true;
-                    DiagnosticLog.append("! acquireLatestImage 返回 null（虚拟显示有回调但无帧可读）");
+                    DiagnosticLog.append("[ERR] acquireLatestImage 返回 null（虚拟显示有回调但无帧可读）");
                 }
                 return;
             }
@@ -1035,7 +1096,7 @@ public class MirrorService extends Service {
         } catch (Throwable t) {
             if (!mFrameErrorLogged) {
                 mFrameErrorLogged = true;
-                DiagnosticLog.append("! 帧渲染异常: " + t.getMessage());
+                DiagnosticLog.append("[ERR] 帧渲染异常: " + t.getMessage());
             }
         } finally {
             if (image != null) {
@@ -1078,19 +1139,20 @@ public class MirrorService extends Service {
         } else {
             verdict = "画面源=有内容(非黑，截屏正常)";
         }
-        DiagnosticLog.append("[帧检测] 采样=" + total + " 平均亮度=" + avgLum
+        DiagnosticLog.append("[CHK] 帧内容检测 引擎=" + sActiveEngine + " 采样=" + total + " 平均亮度=" + avgLum
                 + " 黑色占比=" + blackPct + "% 判定=" + verdict);
         // T2：首帧内容检测就是最终判定 —— 有帧不等于有内容，必须看这里。
         if (mFrameSeq == 1) {
-            String mode = mDirectSecureMode ? "安全虚拟显示(FLAG_SECURE)" : "普通 AUTO_MIRROR";
+            String mode = virtualDisplayModeName();
             boolean black = (avgLum < 8 && blackPct > 90);
             reportT2(black
-                    ? "❌ T2 失败：[" + mode + "] 有帧但画面全黑（平均亮度=" + avgLum + "，黑占比=" + blackPct + "%）"
-                    : "✅ T2 成功：[" + mode + "] 画面有内容（平均亮度=" + avgLum + "，黑占比=" + blackPct + "%）");
+                    ? "❌ 画面检测失败：[" + mode + "] 有帧但画面全黑（平均亮度=" + avgLum + "，黑占比=" + blackPct + "%）"
+                    : "✅ 画面检测通过：[" + mode + "] 画面有内容（平均亮度=" + avgLum + "，黑占比=" + blackPct + "%）");
         }
     }
 
     private void stopEngine() {
+        cancelNoFrameWatchdog();
         if (mVirtualDisplay != null) {
             try {
                 mVirtualDisplay.release();
@@ -1304,6 +1366,30 @@ public class MirrorService extends Service {
 
     private void setEngineActive(String engine) {
         sActiveEngine = engine;
+        // 带上人可读名字，方便在日志/取证文件里一眼看出「这一轮到底跑的是哪个引擎」
+        DiagnosticLog.append("[ENG] 引擎=" + engine + " 中文名=" + engineDisplayName(engine));
+    }
+
+    /** 引擎内部名 → 人可读名（与界面上单选项文案保持一致）。 */
+    private static String engineDisplayName(String engine) {
+        if (engine == null) return "无";
+        switch (engine) {
+            case "direct":          return "直连镜像(AUTO_MIRROR 虚拟显示)";
+            case "media_projection":return "媒体投影(MediaProjection 截屏)";
+            case "root_socket":     return "root 守护进程帧流(socket)";
+            case "root_stream":     return "root 帧流(app_process)";
+            case "root_capture":    return "root 截屏循环(screencap)";
+            case "none":            return "无";
+            default:                return engine;
+        }
+    }
+
+    /** 当前直连/投影虚拟显示的工作模式文案（用于帧回调/帧检测日志，避免把媒体投影也写成 AUTO_MIRROR）。 */
+    private String virtualDisplayModeName() {
+        if (!"direct".equals(sActiveEngine)) {
+            return engineDisplayName(sActiveEngine);
+        }
+        return mDirectSecureMode ? "安全虚拟显示(FLAG_SECURE)" : "普通 AUTO_MIRROR";
     }
 
     private void setRunning(boolean running, String message) {

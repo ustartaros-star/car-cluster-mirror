@@ -1,32 +1,42 @@
 @echo off
 chcp 936 >nul
-setlocal
-title ClusterMirror - 媒体投影(MediaProjection) 可用性测试
+setlocal enabledelayedexpansion
+title ClusterMirror - 引擎对比测试（直连镜像 vs 媒体投影）
 
 rem ============================================================
-rem  目的：验证 MediaProjection 在这台车上到底能不能拿到画面。
+rem  目的：一轮跑完两个引擎，各取一份实时日志，得出确定性结论。
 rem
-rem  为什么它重要：
-rem    screenrecord 已实测能拿到完整非黑画面（工程模式界面，平均亮度 138）。
-rem    screenrecord 与 MediaProjection 用的是同一类"非安全虚拟显示"，
-rem    所以 MediaProjection 大概率也能用 —— 若成立，
-rem    priv-app / 白名单 / init.aee.rc / 重启 这四样可以全部去掉。
-rem
-rem  为什么在 adb 模式下就能测：
-rem    MediaProjection -> VirtualDisplay -> ImageReader 取帧这一步不依赖仪表盘，
-rem    只有最后"把画面显示到仪表盘"才需要 U 盘模式。所以看 App 的取帧日志就够了。
+rem  为什么用 logcat 而不是 App 里的日志文件：
+rem    App 的日志文件是"周期性刷盘"的（旧版 30 秒一次），
+rem    点完开始投屏马上去取，文件往往是空的 ---- 这就是上一轮
+rem    "执行完成后没有看到哪里有生成新的日志"的原因。
+rem    App 每一行日志同时写了 Log.i("ClusterMirror/Log", ...)，
+rem    所以用 adb logcat 能立刻拿到，不依赖刷盘周期。
+rem    （v1.35 起 App 侧也改成 5 秒刷盘 + 关键行立即刷盘，双保险）
 rem
 rem  本脚本单文件自包含，不依赖任何 .sh
 rem ============================================================
 
 set "PWD_TXT=adb36987"
 set "PKG=com.driver.clustermirror.rs"
-set "LOGPATH=/data/data/%PKG%/files/diagnostic-reports/clustermirror_diag_live.txt"
+set "TAG=ClusterMirror/Log"
+set "APP_LOG=/data/data/%PKG%/files/diagnostic-reports/clustermirror_diag_live.txt"
+set "T2_LOG=/sdcard/Android/data/%PKG%/files/diagnostic-reports/t2_result.txt"
+set "DAEMON_LOG=/data/local/tmp/clustermirror_cap.log"
 set "OUT=%USERPROFILE%\Desktop\cm_mp_test"
 set "TMPF=%TEMP%\cm_mp"
+rem ---- Python 探测（仅用于把 UTF-8 日志转成 GBK，让控制台中文不乱码）----
+set "PY="
+where python >nul 2>nul && set "PY=python"
+if not defined PY where py >nul 2>nul && set "PY=py"
+if not defined PY if exist "%USERPROFILE%\AppData\Local\Programs\Python\Python313\python.exe" set "PY=%USERPROFILE%\AppData\Local\Programs\Python\Python313\python.exe"
+if not defined PY if exist "%USERPROFILE%\AppData\Local\Programs\Python\Python312\python.exe" set "PY=%USERPROFILE%\AppData\Local\Programs\Python\Python312\python.exe"
+if not defined PY if exist "%USERPROFILE%\.workbuddy\binaries\python\versions\3.13.12\python.exe" set "PY=%USERPROFILE%\.workbuddy\binaries\python\versions\3.13.12\python.exe"
+set "LOGCONV=%~dp0logconv.py"
+rem ------------------------------------------------------------------
 
 echo ============================================================
-echo   MediaProjection 可用性测试
+echo   引擎对比测试：直连镜像 vs 媒体投影
 echo ============================================================
 echo.
 
@@ -43,74 +53,113 @@ if %N% GTR 1 (
   echo 检测到多台设备，请选一台：
   adb devices
   echo.
-  set /p SERIAL=输入序列号后回车：
-  set "ADB=adb -s %SERIAL%"
+  set /p SERIAL=请输入序列号后回车：
+  set "ADB=adb -s !SERIAL!"
 )
 
-echo [1/4] 获取 root ...
+echo [1/6] 获取 root ...
 %ADB% root >nul 2>&1
 %ADB% wait-for-device >nul 2>nul
 ping 127.0.0.1 -n 3 >nul
 echo %PWD_TXT%| %ADB% shell "id" 2>nul > "%TMPF%\id.txt"
 findstr /c:"uid=0" "%TMPF%\id.txt" >nul
 if errorlevel 1 goto MANUAL
-echo   [OK]
+echo   [OK] root 已就绪
 echo.
 
-echo [2/4] 预授权媒体投影（免掉每次的投屏弹窗）...
+echo [2/6] 允许媒体投影 appop ...
 echo %PWD_TXT%| %ADB% shell "appops set %PKG% PROJECT_MEDIA allow" 2>&1
 echo %PWD_TXT%| %ADB% shell "appops get %PKG% PROJECT_MEDIA" 2>&1
 echo.
 
-echo [3/4] 清空旧日志（便于只看本次）...
-echo %PWD_TXT%| %ADB% shell "rm -f %LOGPATH%" >nul 2>&1
-echo   done
+echo [3/6] 确认权限状态（priv-app 是否给了签名级权限）...
+echo %PWD_TXT%| %ADB% shell "dumpsys package %PKG%" 2>nul > "%TMPF%\pkg.txt"
+findstr /i /c:"CAPTURE_VIDEO_OUTPUT" /c:"CAPTURE_SECURE_VIDEO_OUTPUT" /c:"versionName" /c:"codePath" "%TMPF%\pkg.txt"
+echo.
+echo %PWD_TXT%| %ADB% shell "pm path %PKG%" 2>&1
 echo.
 
-echo [4/4] 启动 App ...
+rem ------------------------------------------------------------------
+rem  第 1 轮：直连镜像
+rem ------------------------------------------------------------------
+echo ============================================================
+echo   第 1 轮：直连镜像（非截屏·低延迟·需 priv-app）
+echo ============================================================
+echo %PWD_TXT%| %ADB% shell "am force-stop %PKG%" >nul 2>&1
+echo %PWD_TXT%| %ADB% shell "logcat -c" >nul 2>&1
+echo %PWD_TXT%| %ADB% shell "rm -f %DAEMON_LOG%" >nul 2>&1
 echo %PWD_TXT%| %ADB% shell "am start -n %PKG%/.MainActivity" 2>&1
 echo.
-
-echo ============================================================
-echo   现在请在车机上操作（3 步）：
-echo ------------------------------------------------------------
-echo   1) 在 App 的「投屏引擎」里选 【媒体投影】（不是自动）
-echo   2) 点【开始投屏】
-echo   3) 等 10~15 秒
-echo.
-echo   注意：adb 模式下投影通道开不了，所以【不会有画面】，
-echo         这是正常的。我们这一步只看后端有没有拿到帧。
-echo ============================================================
+echo   请在车机上操作：
+echo     a) 引擎选「直连镜像（非截屏·低延迟·需priv-app）」
+echo     b) 点【开始投屏】
+echo     c) 等 15 秒（要看仪表盘上有没有画面）
+echo     d) 看一眼仪表盘：有没有画面？有没有文字？
 echo.
 pause
-
 echo.
-echo 采集 App 诊断日志 ...
-echo %PWD_TXT%| %ADB% shell "cat %LOGPATH%" 2>nul > "%OUT%\diag_live.txt"
-if exist "%OUT%\diag_live.txt" (echo   已保存: %OUT%\diag_live.txt) else (echo   !! 没取到日志)
+echo   取回第 1 轮日志 ...
+echo %PWD_TXT%| %ADB% shell "logcat -d -s %TAG%:V" 2>nul > "%OUT%\logcat_1_direct.txt"
+echo %PWD_TXT%| %ADB% shell "cat %DAEMON_LOG%" 2>nul > "%OUT%\daemon_1_direct.log"
+echo %PWD_TXT%| %ADB% shell "cat %APP_LOG%" 2>nul > "%OUT%\applive_1_direct.txt"
+echo %PWD_TXT%| %ADB% shell "cat %T2_LOG%" 2>nul > "%OUT%\t2result_1_direct.txt"
+echo   [OK] %OUT%\logcat_1_direct.txt
+if defined PY "%PY%" "%LOGCONV%" "%OUT%\logcat_1_direct.txt" >nul 2>&1
+echo.
+echo ---- 第 1 轮关键行 ----
+findstr /i /c:"[ENG]" /c:"[CHK]" /c:"[FPS]" /c:"[T2]" /c:"[ERR]" "%OUT%\logcat_1_direct.txt"
+echo ------------------------
 echo.
 
-echo ---- 关键行（帧检测 / 媒体投影 / 异常）----
-findstr /i "帧检测 媒体投影 MediaProjection ImageReader 异常 失败 错误 权限" "%OUT%\diag_live.txt"
-echo -----------------------------------------
-echo.
-
+rem ------------------------------------------------------------------
+rem  第 2 轮：媒体投影
+rem ------------------------------------------------------------------
 echo ============================================================
-echo   怎么判断结果
+echo   第 2 轮：媒体投影（MediaProjection 截屏·普通安装可用）
 echo ============================================================
-echo   [可用] 日志里出现:
-echo            [帧检测] ... 判定=画面源=有内容(非黑，截屏正常)
-echo          => MediaProjection 能用！四样(priv-app/白名单/init.rc/重启)全可去掉。
+echo %PWD_TXT%| %ADB% shell "am force-stop %PKG%" >nul 2>&1
+echo %PWD_TXT%| %ADB% shell "logcat -c" >nul 2>&1
+echo %PWD_TXT%| %ADB% shell "am start -n %PKG%/.MainActivity" 2>&1
 echo.
-echo   [不可用] 日志里出现:
-echo            [帧检测] ... 判定=画面源=纯黑(...)
-echo          或  媒体投影启动失败 / createVirtualDisplay 返回 null
-echo          => 与 screenrecord 的结果矛盾，把完整日志发我深挖。
+echo   请在车机上操作：
+echo     a) 引擎选「媒体投影（截屏·普通安装可用）」
+echo     b) 点【开始投屏】
+echo     c) 系统弹授权框时点【立即开始】
+echo     d) 等 15 秒（要看仪表盘上有没有画面）
 echo.
-echo   [没跑到取帧] 只有 "媒体投影启动..." 没有 [帧检测]
-echo          => 可能还没等到帧，或授权没生效；把完整日志发我。
+pause
 echo.
-echo   完整日志: %OUT%\diag_live.txt
+echo   取回第 2 轮日志 ...
+echo %PWD_TXT%| %ADB% shell "logcat -d -s %TAG%:V" 2>nul > "%OUT%\logcat_2_projection.txt"
+echo %PWD_TXT%| %ADB% shell "cat %APP_LOG%" 2>nul > "%OUT%\applive_2_projection.txt"
+echo %PWD_TXT%| %ADB% shell "cat %T2_LOG%" 2>nul > "%OUT%\t2result_2_projection.txt"
+echo   [OK] %OUT%\logcat_2_projection.txt
+if defined PY "%PY%" "%LOGCONV%" "%OUT%\logcat_2_projection.txt" >nul 2>&1
+echo.
+echo ---- 第 2 轮关键行 ----
+findstr /i /c:"[ENG]" /c:"[CHK]" /c:"[FPS]" /c:"[T2]" /c:"[ERR]" "%OUT%\logcat_2_projection.txt"
+echo ------------------------
+echo.
+
+rem ------------------------------------------------------------------
+rem  结论
+rem ------------------------------------------------------------------
+echo ============================================================
+echo   怎么读结果
+echo ============================================================
+echo   A) 有 [CHK] ... 判定=画面源=有内容
+echo      => 该引擎画面源正常，画面能上仪表盘。
+echo.
+echo   B) 有 [T2] ... 启动后 8 秒内一次帧回调都没有
+echo      => 虚拟显示根本没输出（不是画面黑，是没帧），该引擎在本车不可用。
+echo.
+echo   C) 有 [CHK] ... 判定=画面源=纯黑
+echo      => 有帧但内容全黑，属于"被 ROM 屏蔽/受保护内容"，该引擎不可用。
+echo.
+echo   D) 只有"启动"没有后续
+echo      => 脚本没等到，或引擎在启动阶段就抛异常（看"失败/异常"行）。
+echo.
+echo   日志目录：%OUT%
 echo ============================================================
 echo.
 pause
@@ -118,10 +167,10 @@ goto :EOF
 
 :MANUAL
 echo.
-echo   [注意] adb root 不可用，回退手动模式。进入终端后依次：
+echo   [注意] adb root 没成功，请用手工模式（先在此终端输密码）
 echo     1) please input verify password:  输入 %PWD_TXT%
-echo     2) 提示符变 $ 后输入： su
-echo     3) 再输入一次 %PWD_TXT% 直到变成 #
+echo     2) 提示符变成 $ 后输入： su
+echo     3) 再输一次 %PWD_TXT% 直到变成 #
 echo     4) 然后执行：
 echo          appops set %PKG% PROJECT_MEDIA allow
 echo          am start -n %PKG%/.MainActivity
@@ -133,11 +182,11 @@ pause
 goto :EOF
 
 :NO_ADB
-echo [错误] 找不到 adb。
+echo [错误] 找不到 adb，请确认已安装 platform-tools 且在 PATH 中。
 pause
 exit /b 1
 
 :NO_DEV
-echo [错误] 没有检测到车机设备。请确认处于【adb 模式】、数据线已连接。
+echo [错误] 没有检测到已连接设备。本测试必须在 adb 模式下进行。
 pause
 exit /b 1

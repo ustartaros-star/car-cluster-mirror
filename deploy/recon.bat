@@ -17,6 +17,15 @@ set "PWD_TXT=adb36987"
 set "PKG=com.driver.clustermirror.rs"
 set "OUT=%USERPROFILE%\Desktop\cm_recon"
 set "TMPF=%TEMP%\cm_recon_tmp"
+rem ---- Python 探测（仅用于把 UTF-8 日志转成 GBK，让控制台中文不乱码）----
+set "PY="
+where python >nul 2>nul && set "PY=python"
+if not defined PY where py >nul 2>nul && set "PY=py"
+if not defined PY if exist "%USERPROFILE%\AppData\Local\Programs\Python\Python313\python.exe" set "PY=%USERPROFILE%\AppData\Local\Programs\Python\Python313\python.exe"
+if not defined PY if exist "%USERPROFILE%\AppData\Local\Programs\Python\Python312\python.exe" set "PY=%USERPROFILE%\AppData\Local\Programs\Python\Python312\python.exe"
+if not defined PY if exist "%USERPROFILE%\.workbuddy\binaries\python\versions\3.13.12\python.exe" set "PY=%USERPROFILE%\.workbuddy\binaries\python\versions\3.13.12\python.exe"
+set "LOGCONV=%~dp0logconv.py"
+rem ------------------------------------------------------------------
 
 echo ============================================================
 echo   ClusterMirror 环境侦察
