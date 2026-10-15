@@ -1,4 +1,0 @@
-      android.permission.CAPTURE_VIDEO_OUTPUT
-      android.permission.CAPTURE_VIDEO_OUTPUT: granted=true
-      android.permission.CAPTURE_VIDEO_OUTPUT
-      android.permission.CAPTURE_VIDEO_OUTPUT: granted=true

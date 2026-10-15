@@ -1,6 +1,0 @@
-[init.svc.adbd]: [running]
-[persist.sys.usb.config]: [adb]
-[ro.boottime.adbd]: [11025438999]
-[service.adb.root]: [1]
-[sys.usb.config]: [mtp,adb]
-[sys.usb.state]: [mtp,adb]

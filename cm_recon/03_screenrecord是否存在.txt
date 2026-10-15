@@ -1,1 +1,0 @@
--rwxr-xr-x 1 root shell 135576 2009-01-01 00:00 /system/bin/screenrecord

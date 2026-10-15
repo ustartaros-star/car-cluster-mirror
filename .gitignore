@@ -38,3 +38,9 @@ Desktop.ini
 .tmp_test/
 deploy/diag_capture.bat
 deploy/diag_out/
+
+# 实车侦察输出（机器相关，不入库）
+cm_recon/
+# 应用导出的诊断日志（不入库）
+current.log
+diag-*.log
