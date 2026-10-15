@@ -31,26 +31,35 @@
 
 ---
 
+## 🚀 要装车，只看这一个 → [`docs/安装指南.md`](docs/安装指南.md)
+
+一页纸，两个脚本：
+
+| 脚本（在 `deploy\`） | 干什么 |
+|---|---|
+| `uninstall_all.bat` | **一键彻底清除**（恢复到"从没装过"，可选） |
+| `install_min.bat` | **一键安装**（只装 APK） |
+
+```
+双击 uninstall_all.bat   → 输入 YES → 自动重启        （可选，只为干净验证）
+双击 install_min.bat     → 装上并启动 App
+车机上：U 盘模式 → 引擎选「自动」或「Root 帧流」→ 开始投屏 → 等约 8 秒出图
+```
+
+---
+
 ## 📍 当前进度（2026-10-15）
 
 | 项 | 状态 |
 |---|---|
 | 当前版本 | **v1.36-vprobe**（versionCode 28，md5 `e29dbe73a04abe7861983b2f084bf5e6`） |
 | **★ 虚拟显示已定案作废** | 5 种 flag 变体 + 直连镜像(FLAG_SECURE) + 媒体投影，**全部** `alpha0=100% 首像素=0x00000000 判定=整块缓冲全 0（零填充，从未合成）`。<br>→ **与 flag 组合无关，本车拿不到画面。** 换 flag 救不回来 |
-| ⚠️ 已作废的旧结论（两条） | ① 「直连镜像有图 → 普通 AUTO_MIRROR 可用」——错，见上；<br>② 「`CAPTURE_SECURE_VIDEO_OUTPUT` 必须平台签名、拿不到」——**也错**，本轮实测 `granted=true`（本车 ROM 把它给到了 priv-app）。但拿到也没用，虚拟显示照样全黑 |
+| ⚠️ 已作废的旧结论（两条） | ① 「直连镜像有图 → 普通 AUTO_MIRROR 可用」——错，见上；<br>② 「`CAPTURE_SECURE_VIDEO_OUTPUT` 必须平台签名、拿不到」——**也错**，实测 `granted=true`。但拿到也没用，虚拟显示照样全黑 |
 | 实际能出图的（只有两条） | `root_socket`（守护进程 socket；**「自动」和「Root 帧流」是同一段代码**，`MainActivity:250`）<br>`root_capture`（`su` + `screencap` 循环）。实测 **10~14 fps**，瓶颈在采集侧 |
 | 另一发现 | 车机上两个同名包并存：`/data/app` v1.35，`/system/priv-app` 里那份**一直是 1.27** —— 热更新从没写进过 priv-app。排查：`deploy\check_dup_pkg.bat` |
-| **★ 新车最小安装** | **只做一步：`adb install` 一个 APK。** priv-app / 白名单 / init.aee.rc / 重启，**全部砍掉**<br>→ 见 [`docs/新车最小代价安装方案.md`](docs/新车最小代价安装方案.md)，一键脚本 `deploy\install_min.bat` |
-| 想干净验证新版本 | 先彻底清除到"从没装过"：`deploy\uninstall_all.bat`（选 1 只检查 → 选 3 执行+重启）<br>→ 见 [`docs/彻底清除与干净重装.md`](docs/彻底清除与干净重装.md) |
-| 你要做的事 | 先做一次 5 分钟验证（方案文档第六节：停掉守护进程 → 选「Root 帧流」→ 看能否 su 拉助手出图） |
-| 为什么这么改 | [`docs/本轮实车结论与下一步.md`](docs/本轮实车结论与下一步.md) · [`docs/实车验证清单.md`](docs/实车验证清单.md) |
-
-**最快路径（3 步）**：
-```
-deploy\update_app.bat   → 更新到 v1.36（顺手清掉重复包）
-deploy\test_mp.bat      → 3 轮：直连镜像 / 媒体投影 / 虚拟显示取证（5 种 flag 各存一帧 PNG）
-把桌面 cm_mp_test\ 整个目录发回（重点：vprobe\vprobe_report.txt + logcat_3_vprobe.txt）
-```
+| **★ 新车最小安装** | **只做一步：`adb install` 一个 APK。** priv-app / 白名单 / init.aee.rc / 重启，**全部砍掉**<br>→ [`docs/安装指南.md`](docs/安装指南.md) · 原理见 [`docs/新车最小代价安装方案.md`](docs/新车最小代价安装方案.md) |
+| 想干净验证新版本 | `deploy\uninstall_all.bat` → [`docs/彻底清除与干净重装.md`](docs/彻底清除与干净重装.md) |
+| 背景资料（装车不需要看） | [`docs/本轮实车结论与下一步.md`](docs/本轮实车结论与下一步.md) · [`docs/实车验证清单.md`](docs/实车验证清单.md) |
 
 ---
 
