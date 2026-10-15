@@ -118,14 +118,38 @@ echo %PWD_TXT%| %ADB% shell "cp -f %SYSAPK% /data/local/tmp/ClusterMirrorRS.apk.
 echo %PWD_TXT%| %ADB% shell "cp -f /data/local/tmp/ClusterMirrorRS.apk %SYSAPK%" 2>&1
 echo %PWD_TXT%| %ADB% shell "chmod 644 %SYSAPK%" >nul 2>&1
 echo %PWD_TXT%| %ADB% shell "ls -l %SYSAPK%" 2>&1
+echo   校验：priv-app 里的 APK 到底有没有被换掉（两端 md5 必须一致）...
+echo %PWD_TXT%| %ADB% shell "md5sum /data/local/tmp/ClusterMirrorRS.apk %SYSAPK%" > "%TMPF%\md5.txt" 2>&1
+type "%TMPF%\md5.txt"
+set "H_SRC="
+set "H_SYS="
+for /f "usebackq tokens=1,2" %%A in ("%TMPF%\md5.txt") do (
+  if /i "%%B"=="%SYSAPK%" (set "H_SYS=%%A") else (set "H_SRC=%%A")
+)
+echo.
+if defined H_SYS (
+  if /i "%H_SYS%"=="%H_SRC%" (
+    echo   [OK] priv-app 里的 APK 已确认更新（md5 一致）
+  ) else (
+    echo   [X] priv-app 里的 APK 没有更新！热更新只落到了数据区。
+    echo       待装 md5 = %H_SRC%
+    echo       私app md5 = %H_SYS%
+    echo       多半是 /system 没 remount 成 rw，cp 静默失败（旧文件还在，ls -l 照样有输出）。
+    echo       修法：跑 deploy\check_dup_pkg.bat 确认，再按它给的命令手工修。
+  )
+) else (
+  echo   [注意] 读不到 md5（这台车可能没有 md5sum），无法自动判定。
+  echo          请跑 deploy\check_dup_pkg.bat 核对 priv-app 的真实版本。
+)
 echo.
 
-echo [5/7] 安装（数据区覆盖，刷新包信息）...
+echo [5/7] 安装到数据区（注意：pm install 天生只写 /data/app，不碰 priv-app）...
 echo %PWD_TXT%| %ADB% shell "pm install -r -d /data/local/tmp/ClusterMirrorRS.apk" 2>&1
 echo.
-echo   核对版本号（应为 1.36-vprobe）:
+echo   核对【生效版本】应为 1.36-vprobe（注意：dumpsys 报的是当前生效那份，通常是 /data/app）:
+echo   （priv-app 里那份的新旧由上面第 4 步的 md5 判断，不看这里）
 echo %PWD_TXT%| %ADB% shell "dumpsys package %PKG%" 2>nul > "%TMPF%\pkg.txt"
-findstr /i /c:"versionName" /c:"versionCode" /c:"CAPTURE_VIDEO_OUTPUT" /c:"CAPTURE_SECURE_VIDEO_OUTPUT" "%TMPF%\pkg.txt"
+findstr /i /c:"codePath" /c:"versionName" /c:"versionCode" /c:"CAPTURE_VIDEO_OUTPUT" /c:"CAPTURE_SECURE_VIDEO_OUTPUT" "%TMPF%\pkg.txt"
 echo.
 
 echo [6/7] 重启守护进程（若存在）并清理旧日志 ...
@@ -170,7 +194,7 @@ echo %PWD_TXT%| %ADB% shell "cat %T2_LOG%" 2>nul > "%OUT%\t2_result.txt"
 if exist "%OUT%\frame_first.jpg" (
   echo   [OK] 首帧已保存: %OUT%\frame_first.jpg  双击可打开查看
 ) else (
-  echo   [!] 未取到首帧。若你测的是「直连镜像」，本版本不会落这个文件，属正常。
+  echo   [注意] 未取到首帧。若你测的是「直连镜像」，本版本不会落这个文件，属正常。
 )
 echo.
 echo ---- 关键行（含 [ENG] [CHK] [FPS] [T2] [ERR]）----

@@ -38,7 +38,7 @@
 | 当前版本 | **v1.36-vprobe**（versionCode 28，md5 `e29dbe73a04abe7861983b2f084bf5e6`） |
 | 本轮实车定案（★） | **两个虚拟显示引擎（直连镜像 / 媒体投影）拿到的帧都是「纯黑」** —— 有帧，但内容全黑（`平均亮度=0 黑色占比=100%`）。<br>真机上只有 **自动 / root帧流 / root截屏** 能出图，而**这三个都不是虚拟显示**（走 `SurfaceControl.screenshot` 反射） |
 | ⚠️ 已作废的旧结论 | 上一轮写过的「直连镜像有图 → 普通 AUTO_MIRROR 可用」**是错的，已撤回**（详见 `docs/本轮实车结论与下一步.md` 第〇节） |
-| 另一发现 | 车机上**两个同名包并存**（`/data/app` v1.35 + `/system/priv-app` v1.27），`pm path` 返回 data 区那个 → 需清理 |
+| 另一发现（重要） | 车机上**两个同名包并存**：`/data/app` 是 v1.35，而 **`/system/priv-app` 里那份一直是 1.27** —— 即**热更新从来没写进过 priv-app**（v1.27 之后所有更新只落在 data 区）。`pm path` 返回 data 区那个。<br>排查办法：`deploy\check_dup_pkg.bat`（只读，拉回 priv-app 的 APK 用 aapt2 读真实版本） |
 | 权限定案 | `CAPTURE_SECURE_VIDEO_OUTPUT` 只有 `signature` 级 → **必须平台签名**，debug 签名永远拿不到 → 「安全虚拟显示」正式出局 |
 | 待钉死的唯一问题 | 那个「黑」是 **零填充（从未合成）** 还是 **被抹黑（合成过被 secure 策略抹掉）**（`test_mp.bat` 第 3 轮「虚拟显示取证」回答） |
 | 你要做的事 | 看 [`docs/实车验证清单.md`](docs/实车验证清单.md)（实车操作总清单，唯一权威版） |
@@ -67,6 +67,10 @@ deploy/                   部署与安装
   ├─ install_new_car.sh     车机端一键安装脚本（真正干活的）
   ├─ update_app.bat / update_app.sh  ★ 热更新（换 APK + 重启守护进程，不重启车机；bat 为单文件版）
   │                                   ★ v1.35 修时序：改成「你测完再取日志」，并补采 logcat
+  │                                   ★ v1.36 加 priv-app 写入校验：cp 之后两端 md5sum 比对，
+  │                                     不一致直接报错（原先 ls -l 看不出 cp 静默失败）
+  ├─ check_dup_pkg.bat      ★★ 重复包 / priv-app 真实版本核对（v1.36 新增，只读）
+  │                            装了几份 / 跑的是哪份 / priv-app 里那份真实 versionName（aapt2 读）
   ├─ recon.bat              ★ 环境侦察（adb 模式下一次性采集所有关键环境信息，单文件）
   ├─ test_mp.bat            ★★ 引擎对比 + 虚拟显示取证（v1.36 起 3 轮）：
   │                            第1轮 直连镜像 / 第2轮 媒体投影 / 第3轮 虚拟显示取证（5 种 flag 各存一帧 PNG）

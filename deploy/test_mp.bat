@@ -169,7 +169,7 @@ if exist "%TMPF%\vprobe" (
   xcopy /y /q /e /i "%TMPF%\vprobe" "%OUT%\vprobe" >nul 2>&1
   echo   [OK] 已拉回 PNG 与报告 -^> %OUT%\vprobe
 ) else (
-  echo   [!] 没拉到 PNG/报告 ---- 检查是否点了取证按钮、是否等够了 30 秒
+  echo   [注意] 没拉到 PNG/报告 ---- 检查是否点了取证按钮、是否等够了 30 秒
 )
 echo.
 echo ---- 第 3 轮关键行 ----

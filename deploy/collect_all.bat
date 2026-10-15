@@ -64,7 +64,7 @@ ping 127.0.0.1 -n 3 >nul
 echo %PWD_TXT%| %ADB% shell "id" 2>nul > "%TMPF%\id.txt"
 type "%TMPF%\id.txt"
 findstr /c:"uid=0" "%TMPF%\id.txt" >nul
-if errorlevel 1 echo   [!] 没有拿到 uid=0，/data/data 下的日志可能取不到（其它仍会取）
+if errorlevel 1 echo   [注意] 没有拿到 uid=0，/data/data 下的日志可能取不到（其它仍会取）
 echo.
 
 echo [2/5] App 实时日志（logcat）...
