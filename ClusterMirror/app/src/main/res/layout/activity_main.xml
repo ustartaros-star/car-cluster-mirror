@@ -99,6 +99,31 @@
             android:text="@string/btn_refresh"
             android:textAllCaps="false" />
 
+        <!-- 虚拟显示取证（v1.36）：一次跑多种 flag 组合，各存一帧 PNG + 像素统计 -->
+        <Button
+            android:id="@+id/btnVProbe"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:backgroundTint="#1B6FD6"
+            android:text="@string/btn_vprobe"
+            android:textAllCaps="false"
+            android:textColor="#FFFFFF" />
+
+        <TextView
+            android:id="@+id/vprobeResult"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:background="#0E1626"
+            android:elevation="1dp"
+            android:padding="12dp"
+            android:text="@string/vprobe_idle"
+            android:textColor="#7FE3B0"
+            android:textIsSelectable="true"
+            android:textSize="11sp"
+            android:typeface="monospace" />
+
         <!-- 守护进程开关 -->
         <TextView
             android:layout_width="match_parent"

@@ -80,6 +80,11 @@ echo %PWD_TXT%| %ADB% shell "ls -l %APP_DIR%" 2>nul > "%OUT%\app_log_dir_listing
 echo %PWD_TXT%| %ADB% shell "cat %EXT_DIR%/t2_result.txt" 2>nul > "%OUT%\t2_result.txt"
 echo %PWD_TXT%| %ADB% shell "ls -l %EXT_DIR%" 2>nul > "%OUT%\ext_log_dir_listing.txt"
 %ADB% pull %EXT_DIR% "%TMPF%\extdir" >nul 2>&1
+if exist "%TMPF%\extdir" (
+  if not exist "%OUT%\vprobe" mkdir "%OUT%\vprobe" >nul 2>&1
+  xcopy /y /q /e /i "%TMPF%\extdir" "%OUT%\vprobe" >nul 2>&1
+)
+echo %PWD_TXT%| %ADB% shell "cat %EXT_DIR%/vprobe_report.txt" 2>nul > "%OUT%\vprobe_report.txt"
 echo   [OK] applive.txt / t2_result.txt / 目录清单
 echo.
 
@@ -105,6 +110,8 @@ echo   取证完成，全部在： %OUT%
 echo ------------------------------------------------------------
 echo   logcat.txt              App 实时日志（最关键）
 echo   applive.txt             App 落盘日志
+echo   vprobe_report.txt        虚拟显示取证报告（5 变体判定）
+echo   vprobe\*.png            虚拟显示原始帧（强制不透明）
 echo   t2_result.txt           画面检测结论
 echo   daemon.log              守护进程日志
 echo   frame_first.jpg         守护进程首帧
@@ -113,7 +120,7 @@ echo   getprop.txt             系统属性（含 init.svc.*）
 echo ============================================================
 echo.
 echo ---- App 日志里的关键行 ----
-findstr /i /c:"[ENG]" /c:"[CHK]" /c:"[FPS]" /c:"[T2]" /c:"[ERR]" /c:"[SOCK]" "%OUT%\logcat.txt"
+findstr /i /c:"[ENG]" /c:"[CHK]" /c:"[FPS]" /c:"[T2]" /c:"[ERR]" /c:"[VDP]" /c:"[SOCK]" "%OUT%\logcat.txt"
 echo ---------------------------
 echo.
 pause

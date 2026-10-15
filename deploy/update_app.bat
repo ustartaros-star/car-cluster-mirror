@@ -18,7 +18,7 @@ rem    2) 原来只取守护进程日志文件，拿不到 App 侧日志。
 rem       现在改成：logcat（实时，App 每行日志都写了 Log.i）+
 rem                 守护进程日志 + App 落盘日志 + t2_result + 首帧 jpg。
 rem
-rem  用法：update_app.bat                    （默认用 v1.35-logfix.apk）
+rem  用法：update_app.bat                    （默认用 v1.36-vprobe.apk）
 rem        update_app.bat "D:\你的版本.apk"
 rem ============================================================
 
@@ -26,7 +26,7 @@ set "DEPLOY=%~dp0"
 set "PROJ=%~dp0.."
 set "APKDIR=%PROJ%\ClusterMirror"
 if not exist "%APKDIR%" set "APKDIR=%~dp0"
-set "DEFAPK=%APKDIR%\ClusterMirror-v1.35-logfix.apk"
+set "DEFAPK=%APKDIR%\ClusterMirror-v1.36-vprobe.apk"
 set "PWD_TXT=adb36987"
 set "PKG=com.driver.clustermirror.rs"
 set "TAG=ClusterMirror/Log"
@@ -123,7 +123,7 @@ echo.
 echo [5/7] 安装（数据区覆盖，刷新包信息）...
 echo %PWD_TXT%| %ADB% shell "pm install -r -d /data/local/tmp/ClusterMirrorRS.apk" 2>&1
 echo.
-echo   核对版本号（应为 1.35-logfix）:
+echo   核对版本号（应为 1.36-vprobe）:
 echo %PWD_TXT%| %ADB% shell "dumpsys package %PKG%" 2>nul > "%TMPF%\pkg.txt"
 findstr /i /c:"versionName" /c:"versionCode" /c:"CAPTURE_VIDEO_OUTPUT" /c:"CAPTURE_SECURE_VIDEO_OUTPUT" "%TMPF%\pkg.txt"
 echo.

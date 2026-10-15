@@ -107,7 +107,7 @@ echo   [OK] %OUT%\logcat_1_direct.txt
 if defined PY "%PY%" "%LOGCONV%" "%OUT%\logcat_1_direct.txt" >nul 2>&1
 echo.
 echo ---- 第 1 轮关键行 ----
-findstr /i /c:"[ENG]" /c:"[CHK]" /c:"[FPS]" /c:"[T2]" /c:"[ERR]" "%OUT%\logcat_1_direct.txt"
+findstr /i /c:"[ENG]" /c:"[CHK]" /c:"[FPS]" /c:"[T2]" /c:"[ERR]" /c:"[VDP]" "%OUT%\logcat_1_direct.txt"
 echo ------------------------
 echo.
 
@@ -137,56 +137,75 @@ echo   [OK] %OUT%\logcat_2_projection.txt
 if defined PY "%PY%" "%LOGCONV%" "%OUT%\logcat_2_projection.txt" >nul 2>&1
 echo.
 echo ---- 第 2 轮关键行 ----
-findstr /i /c:"[ENG]" /c:"[CHK]" /c:"[FPS]" /c:"[T2]" /c:"[ERR]" "%OUT%\logcat_2_projection.txt"
+findstr /i /c:"[ENG]" /c:"[CHK]" /c:"[FPS]" /c:"[T2]" /c:"[ERR]" /c:"[VDP]" "%OUT%\logcat_2_projection.txt"
 echo ------------------------
+echo.
+
+rem ------------------------------------------------------------------
+rem  第 3 轮：虚拟显示取证（App 里点一个按钮，5 种 flag 各存一帧 PNG）
+rem  这是解决"为什么是黑的"的关键一步：把收到的帧原样存成图片，
+rem  再用像素统计区分【缓冲区从未合成】与【合成后被抹黑】。
+rem ------------------------------------------------------------------
+echo ============================================================
+echo   第 3 轮：虚拟显示取证（App 内一键）
+echo ============================================================
+echo %PWD_TXT%| %ADB% shell "am force-stop %PKG%" >nul 2>&1
+echo %PWD_TXT%| %ADB% shell "logcat -c" >nul 2>&1
+echo %PWD_TXT%| %ADB% shell "am start -n %PKG%/.MainActivity" 2>&1
+echo.
+echo   请在车机上操作：
+echo     a) 找到蓝色按钮【虚拟显示取证（5 种 flag 各存一帧 PNG）】
+echo     b) 点它，然后不要动，等约 30 秒（要跑 5 个变体）
+echo     c) 车机屏幕上会直接显示取证结果
+echo.
+pause
+echo.
+echo   取回第 3 轮日志与 PNG ...
+echo %PWD_TXT%| %ADB% shell "logcat -d -s %TAG%:V" 2>nul > "%OUT%\logcat_3_vprobe.txt"
+if exist "%TMPF%\vprobe" rd /s /q "%TMPF%\vprobe" >nul 2>&1
+%ADB% pull /sdcard/Android/data/%PKG%/files/diagnostic-reports "%TMPF%\vprobe" >nul 2>&1
+if exist "%TMPF%\vprobe" (
+  if not exist "%OUT%\vprobe" mkdir "%OUT%\vprobe" >nul 2>&1
+  xcopy /y /q /e /i "%TMPF%\vprobe" "%OUT%\vprobe" >nul 2>&1
+  echo   [OK] 已拉回 PNG 与报告 -^> %OUT%\vprobe
+) else (
+  echo   [!] 没拉到 PNG/报告 ---- 检查是否点了取证按钮、是否等够了 30 秒
+)
+echo.
+echo ---- 第 3 轮关键行 ----
+findstr /i /c:"[VDP]" /c:"[CHK]" /c:"[T2]" /c:"[ERR]" "%OUT%\logcat_3_vprobe.txt"
+echo ------------------------
+echo.
+if exist "%OUT%\vprobe\vprobe_report.txt" (
+  echo ---- 取证报告 ----
+  type "%OUT%\vprobe\vprobe_report.txt"
+  echo ------------------
+)
 echo.
 
 rem ------------------------------------------------------------------
 rem  结论
 rem ------------------------------------------------------------------
 echo ============================================================
-echo   怎么读结果
+echo   怎么读结果（v1.36）
 echo ============================================================
-echo   A) 有 [CHK] ... 判定=画面源=有内容
-echo      => 该引擎画面源正常，画面能上仪表盘。
+echo   A) [CHK] ... 判定=画面源=有内容
+echo      =^> 该引擎画面源正常，画面能上仪表盘。
 echo.
-echo   B) 有 [T2] ... 启动后 8 秒内一次帧回调都没有
-echo      => 虚拟显示根本没输出（不是画面黑，是没帧），该引擎在本车不可用。
+echo   B) [CHK] ... 判定=画面源=纯黑·整块缓冲全0（从未合成，零填充）
+echo      =^> 虚拟显示根本没往里合成。看第 3 轮哪个 flag 组合变了。
 echo.
-echo   C) 有 [CHK] ... 判定=画面源=纯黑
-echo      => 有帧但内容全黑，属于"被 ROM 屏蔽/受保护内容"，该引擎不可用。
+echo   C) [CHK] ... 判定=画面源=纯黑·alpha不透明（合成过但内容被抹黑）
+echo      =^> 是 secure 策略在抹内容。需要 CAPTURE_SECURE_VIDEO_OUTPUT（平台签名）。
 echo.
-echo   D) 只有"启动"没有后续
-echo      => 脚本没等到，或引擎在启动阶段就抛异常（看"失败/异常"行）。
+echo   D) [T2] ... 启动后 8 秒内一次帧回调都没有
+echo      =^> 该 flag 组合无输出，不可用。
 echo.
-echo   日志目录：%OUT%
+echo   E) [VDP] 变体里出现 SecurityException
+echo      =^> 该 flag 组合被权限拒绝（SECURE 那两个大概率是这种）。
+echo.
+echo   报告与 PNG 都在：%OUT%
+echo   vprobe_report.txt 是文字总结；vprobe_*.png / virt_*.png 可以直接双击看。
 echo ============================================================
 echo.
 pause
-goto :EOF
-
-:MANUAL
-echo.
-echo   [注意] adb root 没成功，请用手工模式（先在此终端输密码）
-echo     1) please input verify password:  输入 %PWD_TXT%
-echo     2) 提示符变成 $ 后输入： su
-echo     3) 再输一次 %PWD_TXT% 直到变成 #
-echo     4) 然后执行：
-echo          appops set %PKG% PROJECT_MEDIA allow
-echo          am start -n %PKG%/.MainActivity
-echo.
-pause
-%ADB% shell
-echo.
-pause
-goto :EOF
-
-:NO_ADB
-echo [错误] 找不到 adb，请确认已安装 platform-tools 且在 PATH 中。
-pause
-exit /b 1
-
-:NO_DEV
-echo [错误] 没有检测到已连接设备。本测试必须在 adb 模式下进行。
-pause
-exit /b 1

@@ -172,7 +172,23 @@ ClusterMirror/
 
 ## 版本记录
 
-- v1.35-logfix（当前）：**日志取证能力修复 + 帧率探针 + 无帧看门狗**。versionCode 27。
+- v1.36-vprobe（当前）：**虚拟显示「纯黑」成因取证**。versionCode 28。
+  - 背景：实车干净 logcat 证明 **直连镜像（AUTO_MIRROR 虚拟显示）与媒体投影拿到的帧都是纯黑**
+    （`平均亮度=0 黑色占比=100%`），而真机上只有 **自动 / root帧流 / root截屏** 能出图
+    —— 这三个都不是虚拟显示，走 `SurfaceControl.screenshot` 反射。故虚拟显示路径需判定存废。
+  - 新增 **`VirtualDisplayProbe.java`（独立探针）**：App 内一键跑 **5 种 flag 组合**
+    （`AUTO_MIRROR` / `PUBLIC+AUTO_MIRROR` / `SECURE+AUTO_MIRROR` / `PUBLIC+SECURE+AUTO_MIRROR` /
+    `OWN_CONTENT_ONLY` 对照），各存一帧 PNG + 像素统计 + 判定，输出 `vprobe_report.txt` 与 `[VDP]` 日志。
+    对照变体用于区分"收帧链路坏了"与"本车不给镜像源"。PNG 落盘强制不透明，便于肉眼核查。
+  - `MirrorService` 新增 **`computeRawAlphaStats()`**：在**强制 alpha=255 之前**统计原始分布，
+    新增日志行 `[CHK] 原始alpha alpha0=x% alphaFF=y% 首像素=0x........ 尺寸=WxH`；
+    `analyzeFrameContent()` 判定细分为「整块缓冲全0（从未合成）」/「alpha不透明（合成过被抹黑）」/「疑似无内容」。
+  - 新增 `dumpVirtualFrame()`：首帧与第 60 帧落盘 `virt_<engine>_f<seq>.png`。
+  - 新增日志标记 `[VDP]`（虚拟显示取证），`DiagnosticLog.isKeyLine()` 识别并立即刷盘。
+  - 结论备忘：`CAPTURE_SECURE_VIDEO_OUTPUT` 的 protectionLevel **只有 `signature`**，
+    必须平台签名，debug 签名永远拿不到 → 「安全虚拟显示」这条路正式出局。
+
+- v1.35-logfix：**日志取证能力修复 + 帧率探针 + 无帧看门狗**。versionCode 27。
   - **修"实车取不到日志"的三个根因**：① App 侧日志刷盘周期 30s → **5s**，并新增"关键行立即刷盘"；
     ② 关键日志标记改成 **ASCII**（`[ENG]`/`[CHK]`/`[FPS]`/`[T2]`/`[ERR]`）——
     原先用中文标记，`adb logcat` 是 UTF-8 而批处理控制台是 GBK，`findstr` 中文永远匹配不到；

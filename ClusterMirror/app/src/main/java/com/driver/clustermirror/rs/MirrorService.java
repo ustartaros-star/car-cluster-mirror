@@ -820,6 +820,7 @@ public class MirrorService extends Service {
             mDirectSecureMode = secure;
             mImageCallbackLogged = false;
             mFrameSeq = 0;
+            mVirtualFrameDumped = false;
             DisplayManager dm = (DisplayManager) getSystemService(Context.DISPLAY_SERVICE);
             mVirtualDisplay = createVirtualDisplayCompat(dm, "ClusterMirrorDirect",
                     mMirrorW, mMirrorH, mMirrorDpi, mImageReader.getSurface(), flags);
@@ -922,6 +923,7 @@ public class MirrorService extends Service {
         mFrameRenderedLogged = false;
         mFrameErrorLogged = false;
         mDirectSecureMode = false;
+        mVirtualFrameDumped = false;
     }
 
     /**
@@ -978,6 +980,7 @@ public class MirrorService extends Service {
             setRunning(true, sTargetSummary);
             mImageCallbackLogged = false;
             mFrameSeq = 0;
+            mVirtualFrameDumped = false;
             armNoFrameWatchdog("媒体投影(MediaProjection)");
             DiagnosticLog.append("[ENG] 媒体投影已启动(ImageReader 渲染) -> " + sTargetSummary
                     + "，" + mMirrorW + "x" + mMirrorH + "@" + mMirrorDpi + "dpi");
@@ -1062,6 +1065,14 @@ public class MirrorService extends Service {
                 mPixelBuf = new int[width * height];
             }
             mBackBitmap.getPixels(mPixelBuf, 0, width, 0, 0, width, height);
+
+            // v1.36：在"强制不透明"之前先量原始 alpha 分布 —— 这是区分两种黑屏的关键：
+            //   alpha 全 0  → 缓冲区被零填充，SurfaceFlinger 从未往里合成内容
+            //   alpha 非 0  → 合成过，但内容被 secure 策略抹黑
+            // 只在需要出统计的帧上做（每 FRAME_CONTENT_CHECK_INTERVAL 帧一次），避免每帧两次全图扫描。
+            boolean wantStats = (mFrameSeq == 0) || (mFrameSeq % FRAME_CONTENT_CHECK_INTERVAL == 0);
+            if (wantStats) computeRawAlphaStats(mPixelBuf);
+
             for (int i = 0; i < mPixelBuf.length; i++) mPixelBuf[i] |= 0xFF000000;
             mBackBitmap.setPixels(mPixelBuf, 0, width, 0, 0, width, height);
 
@@ -1070,6 +1081,11 @@ public class MirrorService extends Service {
             mFrameSeq++;
             if (mFrameSeq == 1 || (mFrameSeq % FRAME_CONTENT_CHECK_INTERVAL == 0)) {
                 analyzeFrameContent(mPixelBuf, width, height);
+            }
+            // v1.36：把虚拟显示收到的帧原样落盘成 PNG —— 可以直接用眼睛看，不用猜。
+            // 首帧（t≈0）与第 60 帧（t≈2s，已稳定）各存一张。
+            if (mFrameSeq == 1 || mFrameSeq == (FRAME_CONTENT_CHECK_INTERVAL * 2)) {
+                dumpVirtualFrame(mBackBitmap, mFrameSeq);
             }
 
             // 双缓冲交换：渲染线程只写 mBackBitmap，交换后 mFrontBitmap 交给主线程绘制，无竞争
@@ -1108,6 +1124,55 @@ public class MirrorService extends Service {
         }
     }
 
+    // ---- v1.36 帧取证：原始 alpha 分布 + 最大亮度 + 首像素（区分"零填充"与"被抹黑"）----
+    private int mRawAlpha0Pct;
+    private int mRawAlpha255Pct;
+    private int mRawMaxLum;
+    private int mRawFirstPixel;
+    private boolean mVirtualFrameDumped;
+
+    /** 统计原始 alpha 分布与最大亮度（必须在强制 alpha=255 之前调用）。 */
+    private void computeRawAlphaStats(int[] px) {
+        int a0 = 0, aff = 0, max = 0;
+        for (int i = 0; i < px.length; i++) {
+            int p = px[i];
+            int a = (p >>> 24) & 0xFF;
+            if (a == 0) a0++;
+            else if (a == 0xFF) aff++;
+            int lum = (((p >> 16) & 0xFF) * 299 + ((p >> 8) & 0xFF) * 587 + (p & 0xFF) * 114) / 1000;
+            if (lum > max) max = lum;
+        }
+        int n = px.length;
+        mRawAlpha0Pct = a0 * 100 / n;
+        mRawAlpha255Pct = aff * 100 / n;
+        mRawMaxLum = max;
+        mRawFirstPixel = px[0];
+    }
+
+    /**
+     * 把虚拟显示收到的帧原样落成 PNG（alpha 强制不透明，便于用眼睛看 RGB），
+     * 同时写一份"这是什么"的说明。落盘到外部私有目录，文件管理器/adb 都能取。
+     */
+    private void dumpVirtualFrame(Bitmap src, int seq) {
+        try {
+            java.io.File dir = new java.io.File(getExternalFilesDir(null), "diagnostic-reports");
+            if (!dir.isDirectory() && !dir.mkdirs()) return;
+            String engine = sActiveEngine == null ? "unknown" : sActiveEngine;
+            java.io.File out = new java.io.File(dir, "virt_" + engine + "_f" + seq + ".png");
+            java.io.FileOutputStream fos = new java.io.FileOutputStream(out, false);
+            src.compress(Bitmap.CompressFormat.PNG, 90, fos);
+            fos.flush();
+            fos.close();
+            if (!mVirtualFrameDumped) {
+                mVirtualFrameDumped = true;
+                DiagnosticLog.append("[VDP] 虚拟显示帧已落盘: " + out.getAbsolutePath()
+                        + "（可 adb pull 或文件管理器打开查看）");
+            }
+        } catch (Throwable t) {
+            DiagnosticLog.append("[ERR] 虚拟显示帧落盘失败: " + t.getMessage());
+        }
+    }
+
     /** 帧内容黑屏检测：采样网格像素，统计平均亮度与黑色占比，判定画面源是否有内容。 */
     private void analyzeFrameContent(int[] pixels, int width, int height) {
         if (pixels == null || width <= 0 || height <= 0) return;
@@ -1133,20 +1198,31 @@ public class MirrorService extends Service {
         int blackPct = (blackCount * 100) / total;
         String verdict;
         if (avgLum < 8 && blackPct > 90) {
-            verdict = "画面源=纯黑(疑似无内容/截屏失败)";
+            // v1.36：进一步区分"零填充（从未合成）"与"合成后被抹黑"
+            if (mRawAlpha0Pct >= 99 && mRawMaxLum == 0) {
+                verdict = "画面源=纯黑·整块缓冲全0（从未合成，零填充）";
+            } else if (mRawAlpha0Pct < 50) {
+                verdict = "画面源=纯黑·alpha不透明（合成过但内容被抹黑）";
+            } else {
+                verdict = "画面源=纯黑(疑似无内容/截屏失败)";
+            }
         } else if (avgLum < 40 && blackPct > 60) {
             verdict = "画面源=极暗(可能有内容但很黑)";
         } else {
             verdict = "画面源=有内容(非黑，截屏正常)";
         }
         DiagnosticLog.append("[CHK] 帧内容检测 引擎=" + sActiveEngine + " 采样=" + total + " 平均亮度=" + avgLum
-                + " 黑色占比=" + blackPct + "% 判定=" + verdict);
+                + " 最大亮度=" + mRawMaxLum + " 黑色占比=" + blackPct + "% 判定=" + verdict);
+        DiagnosticLog.append("[CHK] 原始alpha alpha0=" + mRawAlpha0Pct + "% alphaFF=" + mRawAlpha255Pct
+                + "% 首像素=0x" + String.format(java.util.Locale.US, "%08X", mRawFirstPixel)
+                + " 尺寸=" + width + "x" + height);
         // T2：首帧内容检测就是最终判定 —— 有帧不等于有内容，必须看这里。
         if (mFrameSeq == 1) {
             String mode = virtualDisplayModeName();
             boolean black = (avgLum < 8 && blackPct > 90);
             reportT2(black
-                    ? "❌ 画面检测失败：[" + mode + "] 有帧但画面全黑（平均亮度=" + avgLum + "，黑占比=" + blackPct + "%）"
+                    ? "❌ 画面检测失败：[" + mode + "] 有帧但画面全黑（平均亮度=" + avgLum
+                      + "，黑占比=" + blackPct + "%，alpha0=" + mRawAlpha0Pct + "%）"
                     : "✅ 画面检测通过：[" + mode + "] 画面有内容（平均亮度=" + avgLum + "，黑占比=" + blackPct + "%）");
         }
     }

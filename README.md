@@ -35,18 +35,20 @@
 
 | 项 | 状态 |
 |---|---|
-| 当前版本 | **v1.35-logfix**（versionCode 27） |
-| 上一轮实车最大发现 | **「直连镜像」（`createVirtualDisplay(AUTO_MIRROR)`）在本车能拿到真实画面** —— 这条路**不需要守护进程 / init.aee.rc / 重启车机** |
-| 因此架构可以简化 | 若「媒体投影」也可用 → priv-app + 白名单 + init.aee.rc + 重启 **四样全砍**；<br>若只有「直连镜像」可用 → **只留 priv-app**，砍掉 init.aee.rc + 白名单 + 重启 |
-| 待钉死的唯一问题 | **MediaProjection 到底能拿到画面，还是被 ROM 屏蔽**（`test_mp.bat` 一轮回答） |
+| 当前版本 | **v1.36-vprobe**（versionCode 28，md5 `e29dbe73a04abe7861983b2f084bf5e6`） |
+| 本轮实车定案（★） | **两个虚拟显示引擎（直连镜像 / 媒体投影）拿到的帧都是「纯黑」** —— 有帧，但内容全黑（`平均亮度=0 黑色占比=100%`）。<br>真机上只有 **自动 / root帧流 / root截屏** 能出图，而**这三个都不是虚拟显示**（走 `SurfaceControl.screenshot` 反射） |
+| ⚠️ 已作废的旧结论 | 上一轮写过的「直连镜像有图 → 普通 AUTO_MIRROR 可用」**是错的，已撤回**（详见 `docs/本轮实车结论与下一步.md` 第〇节） |
+| 另一发现 | 车机上**两个同名包并存**（`/data/app` v1.35 + `/system/priv-app` v1.27），`pm path` 返回 data 区那个 → 需清理 |
+| 权限定案 | `CAPTURE_SECURE_VIDEO_OUTPUT` 只有 `signature` 级 → **必须平台签名**，debug 签名永远拿不到 → 「安全虚拟显示」正式出局 |
+| 待钉死的唯一问题 | 那个「黑」是 **零填充（从未合成）** 还是 **被抹黑（合成过被 secure 策略抹掉）**（`test_mp.bat` 第 3 轮「虚拟显示取证」回答） |
 | 你要做的事 | 看 [`docs/实车验证清单.md`](docs/实车验证清单.md)（实车操作总清单，唯一权威版） |
 | 为什么这么改 | 看 [`docs/本轮实车结论与下一步.md`](docs/本轮实车结论与下一步.md) |
 
 **最快路径（3 步）**：
 ```
-deploy\update_app.bat   → 更新到 v1.35（不更新取不到新版日志）
-deploy\test_mp.bat      → 两个引擎各跑一遍，各取一份 logcat
-把桌面 cm_mp_test\ 的两份 logcat 发回
+deploy\update_app.bat   → 更新到 v1.36（顺手清掉重复包）
+deploy\test_mp.bat      → 3 轮：直连镜像 / 媒体投影 / 虚拟显示取证（5 种 flag 各存一帧 PNG）
+把桌面 cm_mp_test\ 整个目录发回（重点：vprobe\vprobe_report.txt + logcat_3_vprobe.txt）
 ```
 
 ---
@@ -66,9 +68,9 @@ deploy/                   部署与安装
   ├─ update_app.bat / update_app.sh  ★ 热更新（换 APK + 重启守护进程，不重启车机；bat 为单文件版）
   │                                   ★ v1.35 修时序：改成「你测完再取日志」，并补采 logcat
   ├─ recon.bat              ★ 环境侦察（adb 模式下一次性采集所有关键环境信息，单文件）
-  ├─ test_mp.bat            ★★ 引擎对比测试（v1.35 重写）：直连镜像 + 媒体投影各跑一轮、
-  │                            各取一份 logcat，直接给出「能不能用」的确定结论
-  ├─ collect_all.bat        ★ 一键取证（v1.35 新增，只读不改）：logcat/App日志/结论/首帧/环境快照
+  ├─ test_mp.bat            ★★ 引擎对比 + 虚拟显示取证（v1.36 起 3 轮）：
+  │                            第1轮 直连镜像 / 第2轮 媒体投影 / 第3轮 虚拟显示取证（5 种 flag 各存一帧 PNG）
+  ├─ collect_all.bat        ★ 一键取证（只读不改）：logcat/App日志/结论/首帧/环境快照/虚拟显示取证
   ├─ logconv.py             ★ 日志编码转换（v1.35 新增）：UTF-8 → GBK，解决控制台中文乱码
   ├─ diag_daemon.sh         守护进程状态诊断
   ├─ fix_daemon_autostart.sh 老车自启修复（仅旧版安装需要）
@@ -89,6 +91,7 @@ deploy/                   部署与安装
 > | `[CHK]` | 帧内容检测（平均亮度 / 黑色占比 / 判定） |
 > | `[FPS]` | 帧率（送帧 fps / 上屏 fps） |
 > | `[T2]`  | 安全虚拟显示实验 + 无帧看门狗 |
+> | `[VDP]` | 虚拟显示取证（v1.36 新增：5 种 flag 各存一帧 PNG + 像素统计判定） |
 > | `[ERR]` | 异常 / 失败（原先是 `! ` 前缀） |
 >
 > 抓日志一行命令（adb 模式）：

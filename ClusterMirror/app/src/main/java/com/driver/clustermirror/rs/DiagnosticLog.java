@@ -52,6 +52,7 @@ public final class DiagnosticLog {
                 || msg.startsWith("[FPS")
                 || msg.startsWith("[ENG")
                 || msg.startsWith("[ERR")
+                || msg.startsWith("[VDP")
                 || msg.startsWith("[诊断]")
                 || msg.contains("首帧")
                 || msg.contains("失败")

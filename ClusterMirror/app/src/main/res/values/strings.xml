@@ -55,4 +55,9 @@
     <string name="daemon_failed">操作失败（需 root，见日志）</string>
 
     <string name="direct_surface_label">Surface 直绘（验证 TextureView 上屏，改后需重新投屏）</string>
+
+    <string name="btn_vprobe">虚拟显示取证（5 种 flag 各存一帧 PNG）</string>
+    <string name="vprobe_idle">点上面的按钮开始取证。约需 25 秒，期间不要操作。\n结果会存到外部目录 diagnostic-reports/vprobe_report.txt 与 vprobe_*.png</string>
+    <string name="vprobe_running">取证中…（5 个变体，约 25 秒）</string>
+    <string name="vprobe_done">取证完成（报告见下方，PNG 已落盘）</string>
 </resources>

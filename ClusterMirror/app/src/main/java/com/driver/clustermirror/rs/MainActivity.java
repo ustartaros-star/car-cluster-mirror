@@ -55,6 +55,8 @@ public class MainActivity extends Activity {
     private SeekBar mCropLeft;
     private SeekBar mCropRight;
     private Switch mSwitchDirectSurface;
+    private Button mBtnVProbe;
+    private TextView mVprobeResult;
 
     private final BroadcastReceiver mStatusReceiver = new BroadcastReceiver() {
         @Override
@@ -94,6 +96,10 @@ public class MainActivity extends Activity {
         mCropLeft = findViewById(R.id.cropLeft);
         mCropRight = findViewById(R.id.cropRight);
         mSwitchDirectSurface = findViewById(R.id.switchDirectSurface);
+        mBtnVProbe = findViewById(R.id.btnVProbe);
+        mVprobeResult = findViewById(R.id.vprobeResult);
+        String lastReport = VirtualDisplayProbe.getLastReport();
+        if (lastReport != null && lastReport.length() > 0) mVprobeResult.setText(lastReport);
 
         mSwitchAutostart.setChecked(AppPrefs.isAutoStart(this));
         mSwitchAutostart.setOnCheckedChangeListener((buttonView, isChecked) ->
@@ -161,6 +167,20 @@ public class MainActivity extends Activity {
             updateStatusUi(false, MirrorService.getActiveEngine());
         });
         findViewById(R.id.btnRefresh).setOnClickListener(v -> refreshDisplays());
+
+        // 虚拟显示取证（v1.36）：一次性把多种 flag 组合各跑一遍、各存一帧 PNG
+        mBtnVProbe.setOnClickListener(v -> {
+            if (VirtualDisplayProbe.isRunning()) {
+                Toast.makeText(this, R.string.vprobe_running, Toast.LENGTH_SHORT).show();
+                return;
+            }
+            DiagnosticLog.append("点击虚拟显示取证");
+            mVprobeResult.setText(getString(R.string.vprobe_running));
+            VirtualDisplayProbe.start(this, report -> runOnUiThread(() -> {
+                mVprobeResult.setText(report);
+                Toast.makeText(this, R.string.vprobe_done, Toast.LENGTH_LONG).show();
+            }));
+        });
 
         if (Build.VERSION.SDK_INT >= 33
                 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
