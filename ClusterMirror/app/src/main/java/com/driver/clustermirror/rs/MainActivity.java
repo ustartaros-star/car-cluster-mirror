@@ -109,20 +109,16 @@ public class MainActivity extends Activity {
         mSwitchDirectSurface.setOnCheckedChangeListener((buttonView, isChecked) ->
                 AppPrefs.setUseDirectSurface(this, isChecked));
 
-        // 引擎选择
-        String engine = AppPrefs.getEngine(this);
-        if ("direct".equals(engine)) mRbDirect.setChecked(true);
-        else if ("media_projection".equals(engine)) mRbProjection.setChecked(true);
-        else if ("root_capture".equals(engine)) mRbRoot.setChecked(true);
-        else if ("root_stream".equals(engine)) mRbRootStream.setChecked(true);
-        else mRbAuto.setChecked(true);
-        mEngineGroup.setOnCheckedChangeListener((group, checkedId) -> {
-            if (checkedId == R.id.engineDirect) AppPrefs.setEngine(this, "direct");
-            else if (checkedId == R.id.engineProjection) AppPrefs.setEngine(this, "media_projection");
-            else if (checkedId == R.id.engineRoot) AppPrefs.setEngine(this, "root_capture");
-            else if (checkedId == R.id.engineRootStream) AppPrefs.setEngine(this, "root_stream");
-            else AppPrefs.setEngine(this, "auto");
-        });
+        // v1.37：界面只保留实测可用的方案，引擎固定为 auto（= root_socket，root 守护进程）。
+        // 为什么固定，而不是留给用户选：
+        //   · 直连镜像 / 媒体投影 → 走虚拟显示，本车拿到的帧是全 0 零填充（已实测）
+        //   · Root 截屏         → 本车 App 无权执行 /system/xbin/su
+        //                         （error=13 Permission denied，已实测）
+        // 底层引擎代码与降级链（socket→root_stream→root_capture→direct）完整保留，
+        // 只是不再给用户选择入口；RadioGroup 在布局里是 gone。
+        // 将来若换车/换 ROM 又需要选择，把布局里的 visibility 改回 visible 即可。
+        AppPrefs.setEngine(this, "auto");
+        mRbAuto.setChecked(true);
 
         // 画面裁剪：从偏好载入 + 拖动实时应用到仪表盘画面
         mCropTop.setProgress(AppPrefs.getCropTop(this));

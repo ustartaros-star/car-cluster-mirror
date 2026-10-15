@@ -190,6 +190,24 @@
             android:textSize="16sp"
             android:textStyle="bold" />
 
+        <!-- v1.37：只保留实测可用的方案（root 守护进程 socket）。
+             直连镜像 / 媒体投影（虚拟显示，本车拿不到画面）、Root 截屏（本车 App 无权执行 su）
+             实测均不可用，已从界面上移除。
+             下面这个 RadioGroup 保留但隐藏：底层引擎代码与降级链完整保留，
+             万一将来换车/换 ROM 又需要选择，只需把 visibility 改回 visible 即可。 -->
+        <TextView
+            android:id="@+id/engineFixed"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:background="#FFFFFF"
+            android:elevation="1dp"
+            android:padding="12dp"
+            android:text="@string/engine_fixed"
+            android:textColor="#1E8E3E"
+            android:textSize="14sp"
+            android:textStyle="bold" />
+
         <RadioGroup
             android:id="@+id/engineGroup"
             android:layout_width="match_parent"
@@ -197,7 +215,8 @@
             android:layout_marginTop="6dp"
             android:background="#FFFFFF"
             android:elevation="1dp"
-            android:padding="12dp">
+            android:padding="12dp"
+            android:visibility="gone">
 
             <RadioButton
                 android:id="@+id/engineAuto"

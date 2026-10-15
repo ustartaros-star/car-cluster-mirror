@@ -18,16 +18,19 @@
 
     <string name="label_status">状态</string>
     <string name="label_target">目标仪表盘屏幕</string>
-    <string name="label_engine">投屏引擎</string>
+    <string name="label_engine">投屏方式</string>
     <string name="label_displays">检测到的屏幕</string>
     <string name="label_autostart">开机自动进入本应用</string>
     <string name="engine_active">当前引擎</string>
 
     <string name="engine_auto">自动（优先直连镜像）</string>
+
+    <!-- v1.37：界面上固定显示这一条，不再让用户选（其余方案本车实测不可用） -->
+    <string name="engine_fixed">投屏（root 守护进程 · 已自动选择）</string>
     <string name="engine_direct">直连镜像（非截屏·低延迟·需priv-app）</string>
     <string name="engine_projection">媒体投影（截屏·普通安装可用）</string>
     <string name="engine_root_stream">Root 帧流（SurfaceControl·高性能·需已 root·推荐）</string>
-    <string name="engine_root_socket">Root 守护进程（SurfaceControl·开机自启·免su）</string>
+    <string name="engine_root_socket">投屏中（root 守护进程）</string>
     <string name="engine_root">Root 截屏（screencap·低帧率验证用·需已 root）</string>
 
     <string name="no_display">未检测到辅助屏(仪表盘)。请确认车机把仪表盘作为第二块安卓显示。</string>

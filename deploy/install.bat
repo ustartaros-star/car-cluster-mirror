@@ -15,7 +15,7 @@ rem
 rem  若该车机被屏蔽了 adb root（提示 production builds / cannot run as root），
 rem  会自动回退到【手动模式】（打开终端，你手输两遍密码）。
 rem
-rem  用法：install.bat                          （默认 v1.36）
+rem  用法：install.bat                          （默认 v1.37）
 rem        install.bat "D:\某个\其它版本.apk"    （直接指定 APK，跳过选择）
 rem ============================================================
 
@@ -24,7 +24,7 @@ set "PROJ=%~dp0.."
 rem APK 目录：优先项目结构，找不到就回退到本脚本所在目录（放到哪都能跑）
 set "APKDIR=%PROJ%\ClusterMirror"
 if not exist "%APKDIR%" set "APKDIR=%~dp0"
-set "DEFAPK=%APKDIR%\ClusterMirror-v1.36-vprobe.apk"
+set "DEFAPK=%APKDIR%\ClusterMirror-v1.37-only-ok.apk"
 set "SH=%DEPLOY%install_new_car.sh"
 set "DIAG=%DEPLOY%diag_daemon.sh"
 set "PWD_TXT=adb36987"

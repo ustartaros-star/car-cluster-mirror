@@ -172,7 +172,23 @@ ClusterMirror/
 
 ## 版本记录
 
-- v1.36-vprobe（当前）：**虚拟显示「纯黑」成因取证**。versionCode 28。
+- v1.37-only-ok（当前）：**界面只保留实测可用的方案**。versionCode 29。
+  - 依据本轮实车实测：
+    | 界面选项 | 实测 | 处置 |
+    |---|---|---|
+    | 自动（优先直连镜像） | ✅ 出图 | 保留（内部走 root 守护进程 socket） |
+    | Root 帧流 | ✅ 出图 | 保留（与「自动」是同一段代码） |
+    | 直连镜像 | ❌ 黑屏（虚拟显示帧全 0 零填充） | 从界面移除 |
+    | 媒体投影 | ❌ 黑屏（同上） | 从界面移除 |
+    | Root 截屏 | ❌ 只有占位文字（App 无权执行 `/system/xbin/su`，`error=13`） | 从界面移除 |
+  - `activity_main.xml`：`engineGroup` 加 `android:visibility="gone"`；
+    新增 `engineFixed` 一行「投屏（root 守护进程 · 已自动选择）」；`label_engine` 改为「投屏方式」。
+  - `MainActivity`：启动时强制 `AppPrefs.setEngine(this, "auto")`，移除引擎切换监听。
+    **底层引擎代码与降级链（socket→root_stream→root_capture→direct）完整保留**，
+    将来若换车/换 ROM 需要用，把布局里的 `visibility` 去掉即可恢复选择器。
+  - `engine_root_socket` 文案改为「投屏中（root 守护进程）」。
+
+- v1.36-vprobe：**虚拟显示「纯黑」成因取证**。versionCode 28。
   - 背景：实车干净 logcat 证明 **直连镜像（AUTO_MIRROR 虚拟显示）与媒体投影拿到的帧都是纯黑**
     （`平均亮度=0 黑色占比=100%`），而真机上只有 **自动 / root帧流 / root截屏** 能出图
     —— 这三个都不是虚拟显示，走 `SurfaceControl.screenshot` 反射。故虚拟显示路径需判定存废。
