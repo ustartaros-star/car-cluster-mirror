@@ -43,7 +43,8 @@ deploy/                   部署与安装
   ├─ 全新车完整安装教程.txt   ★ 从零装到一辆新车的完整流程（含边界情况、回滚）
   ├─ install.bat            Windows 一键安装（自动 push → 安装 → 校验）
   ├─ install_new_car.sh     车机端一键安装脚本（真正干活的）
-  ├─ update_app.bat / update_app.sh  ★ 热更新（换 APK + 重启守护进程，不重启车机）
+  ├─ update_app.bat / update_app.sh  ★ 热更新（换 APK + 重启守护进程，不重启车机；bat 为单文件版）
+  ├─ recon.bat              ★ 环境侦察（adb 模式下一次性采集所有关键环境信息，单文件）
   ├─ diag_daemon.sh         守护进程状态诊断
   ├─ fix_daemon_autostart.sh 老车自启修复（仅旧版安装需要）
   ├─ head.txt / 守护进程自启修复说明.txt
@@ -72,6 +73,7 @@ docs/                     技术文档
   ├─ 去守护进程改造方案.md       ★ 目标架构（App 内虚拟显示）+ 延迟归因 + 分阶段改造
   ├─ 去特权化路径评估.md         ★ 能否砍掉 priv-app/白名单/init.aee.rc/重启（含判定实验）
   ├─ JPEG传输改造与实车验证.md   ★ v1.33 传输改造说明 + 实车验证步骤 + 回滚
+  ├─ 实车验证清单.md             ★ 所有待实车验证项汇总（按 adb/U盘 模式分组）
   └─ 竞品分析_UNIV_ADB_Manager.md ★ 同类 App 架构对比（shell+ADB 路线 / JPEG 传输）
 
 clustermirror.rc          init 服务定义（参考）
