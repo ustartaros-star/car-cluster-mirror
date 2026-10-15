@@ -44,3 +44,7 @@ cm_recon/
 # 应用导出的诊断日志（不入库）
 current.log
 diag-*.log
+
+# 临时分析产物
+t.h264
+.tmp_frames/
