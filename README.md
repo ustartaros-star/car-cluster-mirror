@@ -67,7 +67,8 @@ deploy/                   部署与安装
 
 docs/                     技术文档
   ├─ 截屏链路评估与优化方案.md   ★ 截屏成本拆解 + 备选捕获通道 + 录屏方案 + 验证计划
-  └─ 去守护进程改造方案.md       ★ 目标架构（App 内虚拟显示）+ 延迟归因 + 分阶段改造
+  ├─ 去守护进程改造方案.md       ★ 目标架构（App 内虚拟显示）+ 延迟归因 + 分阶段改造
+  └─ 竞品分析_UNIV_ADB_Manager.md ★ 同类 App 架构对比（shell+ADB 路线 / JPEG 传输）
 
 clustermirror.rc          init 服务定义（参考）
 install_privapp.bat       priv-app 手工部署辅助脚本
