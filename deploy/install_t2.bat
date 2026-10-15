@@ -9,9 +9,9 @@ rem           从而彻底去掉 root 守护进程。
 rem
 rem  双击本文件即可，全程免手输密码（adb root + 管道喂口令）。
 rem
-rem  流程：检查 adb -> 选 APK -> 选设备 -> 推送 -> adb root/remount
-rem        -> 执行 install_t2.sh（装 priv-app + 白名单 + 移除守护进程 + 装数据区）
-rem        -> 等重启 -> 【验证特权权限是否真的授予】-> 启动 App
+rem  流程：检查 adb -^> 选 APK -^> 选设备 -^> 推送 -^> adb root/remount
+rem        -^> 执行 install_t2.sh（装 priv-app + 白名单 + 移除守护进程 + 装数据区）
+rem        -^> 等重启 -^> 【验证特权权限是否真的授予】-^> 启动 App
 rem
 rem  用法：install_t2.bat                         （默认 v1.32-t2）
 rem        install_t2.bat "D:\某个\其它版本.apk"   （直接指定 APK）

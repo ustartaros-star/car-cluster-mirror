@@ -8,7 +8,7 @@ rem  用途：车机处于 adb 模式时，双击本文件即可启动「仪表盘投屏RS」。
 rem
 rem  为什么不能直接敲 adb shell am start：
 rem    本车机 shell 有一道 verify password 校验，
-rem    `adb shell <命令>` 这种带命令的形式下没法交互输密码，会卡住。
+rem    `adb shell ^<命令^>` 这种带命令的形式下没法交互输密码，会卡住。
 rem    必须把口令用管道喂进去（与第三方工具箱同款写法）：
 rem        echo adb36987|adb shell "am start -n com.driver.clustermirror.rs/.MainActivity"
 rem    本脚本做的就是这件事，并且先 adb root。

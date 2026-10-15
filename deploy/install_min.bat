@@ -2,6 +2,13 @@
 chcp 936 >nul
 setlocal
 title ClusterMirror - 最小代价安装（新车）
+rem  ！！！！ 重要提示（2026-10-15 实测推翻）！！！！
+rem  本脚本【只装 APK】，装完 App 能开，但【投屏不会有画面】。
+rem  原因：App 执行 /system/xbin/su 被拒（error=13 Permission denied），
+rem        它自己起不来采集进程；而虚拟显示本车拿不到画面。
+rem  要能投屏，必须放 priv-app + 写 init 服务定义 + 重启。
+rem  -^> 请改用 deploy\install.bat（完整安装）。
+rem  本脚本保留仅用于「只看界面、不看画面」的场合。
 
 rem ============================================================
 rem  新车最小代价安装：只做一件事 ---- 装 APK。

@@ -8,14 +8,14 @@ rem ============================================================
 rem  双击本文件即可，全程无需手输密码（自动模式）。
 rem
 rem  原理（与第三方工具箱同款）：
-rem    1) adb root      -> adbd 以 root 身份重启，之后 adb shell 直接是 #
-rem    2) adb remount   -> 直接可写 /system
+rem    1) adb root      -^> adbd 以 root 身份重启，之后 adb shell 直接是 #
+rem    2) adb remount   -^> 直接可写 /system
 rem    3) echo 口令^|adb shell "命令"  -> 把校验口令用管道喂进去，非交互
 rem
 rem  若该车机被屏蔽了 adb root（提示 production builds / cannot run as root），
 rem  会自动回退到【手动模式】（打开终端，你手输两遍密码）。
 rem
-rem  用法：install.bat                          （默认 v1.31）
+rem  用法：install.bat                          （默认 v1.36）
 rem        install.bat "D:\某个\其它版本.apk"    （直接指定 APK，跳过选择）
 rem ============================================================
 
@@ -24,7 +24,7 @@ set "PROJ=%~dp0.."
 rem APK 目录：优先项目结构，找不到就回退到本脚本所在目录（放到哪都能跑）
 set "APKDIR=%PROJ%\ClusterMirror"
 if not exist "%APKDIR%" set "APKDIR=%~dp0"
-set "DEFAPK=%APKDIR%\ClusterMirror-v1.31.apk"
+set "DEFAPK=%APKDIR%\ClusterMirror-v1.36-vprobe.apk"
 set "SH=%DEPLOY%install_new_car.sh"
 set "DIAG=%DEPLOY%diag_daemon.sh"
 set "PWD_TXT=adb36987"
