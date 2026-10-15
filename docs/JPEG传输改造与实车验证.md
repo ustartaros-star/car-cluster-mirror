@@ -16,7 +16,7 @@
 | **新增内容变化跳过** | 稀疏采样 24×14=336 个像素算签名，**签名未变则跳过编码与发送**。<br>车机界面大部分时间静止 → 静止期流量近似归零 |
 | **新增缩放参数** | `scale` < 1 时先缩放再编码，像素数与体积同步下降 |
 | **参数可调** | 命令行第 6/7 个参数 = 质量(1~100)、缩放百分比。<br>默认 **quality=80 / scale=100%**，**不改 init 服务定义**即可生效 |
-| **日志落盘** | 除 stderr 外，同时写 `/data/local/tmp/capdaemon.log`（init 服务的 stderr 可能被丢弃，落盘才能验证） |
+| **日志落盘** | 除 stderr 外，同时写 `/data/local/tmp/clustermirror_cap.log`（init 服务的 stderr 可能被丢弃，落盘才能验证） |
 
 **帧格式（大端）**：`int32 magic("JPEG"=0x4A504547) / int32 宽 / int32 高 / int32 长度 / byte[长度]`
 
@@ -87,7 +87,7 @@
 
 ```bat
 rem 看传输统计
-echo adb36987|adb shell "cat /data/local/tmp/capdaemon.log"
+echo adb36987|adb shell "cat /data/local/tmp/clustermirror_cap.log"
 rem 把首帧拉下来目视检查画质（quality=80 够不够清晰）
 echo adb36987|adb pull /data/local/tmp/frame_first.jpg
 ```

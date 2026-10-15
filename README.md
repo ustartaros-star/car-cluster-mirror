@@ -66,6 +66,9 @@ deploy/                   部署与安装
 > iconv -f UTF-8 -t GBK x.bat > x.gbk && mv x.gbk x.bat
 > sed -i 's/\r$//' x.bat && sed -i 's/$/\r/' x.bat
 > ```
+> ⚠️ **还有一个坑（踩过）**：用 `sed -i` 直接改这些文件会**把 CRLF 弄丢**，
+> 之后 cmd 会再次报「命令语法不正确」。改完务必用
+> `od -c x.bat | grep -c '\\r'` 确认 CR 还在（应远大于 0），丢了就重跑上面的转码。
 > 另外 GBK 不支持 `✅❌⚠★✔` 等字符，正文里请用 `[OK]/[X]/[!]/*` 代替。
 
 docs/                     技术文档
@@ -74,6 +77,7 @@ docs/                     技术文档
   ├─ 去特权化路径评估.md         ★ 能否砍掉 priv-app/白名单/init.aee.rc/重启（含判定实验）
   ├─ JPEG传输改造与实车验证.md   ★ v1.33 传输改造说明 + 实车验证步骤 + 回滚
   ├─ 实车验证清单.md             ★ 所有待实车验证项汇总（按 adb/U盘 模式分组）
+  ├─ 实车侦察结果与发现.md       ★ 2026-10-15 实车侦察（含 userdebug/test-keys 重大发现）
   └─ 竞品分析_UNIV_ADB_Manager.md ★ 同类 App 架构对比（shell+ADB 路线 / JPEG 传输）
 
 clustermirror.rc          init 服务定义（参考）

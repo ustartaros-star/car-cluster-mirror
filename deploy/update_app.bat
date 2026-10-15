@@ -23,7 +23,7 @@ set "DEPLOY=%~dp0"
 set "PROJ=%~dp0.."
 set "APKDIR=%PROJ%\ClusterMirror"
 if not exist "%APKDIR%" set "APKDIR=%~dp0"
-set "DEFAPK=%APKDIR%\ClusterMirror-v1.33-jpeg.apk"
+set "DEFAPK=%APKDIR%\ClusterMirror-v1.34-jpeg.apk"
 set "PWD_TXT=adb36987"
 set "PKG=com.driver.clustermirror.rs"
 set "SYSAPK=/system/priv-app/ClusterMirrorRS/ClusterMirrorRS.apk"
@@ -124,7 +124,7 @@ pause
 
 echo.
 echo 采集传输统计 ...
-echo %PWD_TXT%| %ADB% shell "cat /data/local/tmp/capdaemon.log" 2>nul > "%TMPF%\daemon.log"
+echo %PWD_TXT%| %ADB% shell "cat /data/local/tmp/clustermirror_cap.log" 2>nul > "%TMPF%\daemon.log"
 echo ---- 守护进程日志 ----
 type "%TMPF%\daemon.log"
 echo ----------------------

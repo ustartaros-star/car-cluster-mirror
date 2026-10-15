@@ -247,85 +247,101 @@ public final class CaptureServer {
             }
             nullFrames = 0;
 
-            // 1) 可选缩放（GPU/CPU 一次性完成，后续所有环节都跟着变小）
             Bitmap work = shot;
-            if (scale < 0.999f) {
-                int nw = Math.max(2, Math.round(shot.getWidth() * scale));
-                int nh = Math.max(2, Math.round(shot.getHeight() * scale));
-                Bitmap scaled = Bitmap.createScaledBitmap(shot, nw, nh, false);
-                if (scaled != null && scaled != shot) work = scaled;
-            }
-
-            // 2) 内容变化检测：采样签名相同则跳过编码+发送
-            int sig = sampleSignature(work);
-            if (sentAny && sig == lastSig) {
-                if (work != shot) work.recycle();
-                shot.recycle();
-                skipped++;
-                long c0 = System.nanoTime() - t0;
-                long s0 = (frameIntervalNs - c0) / 1_000_000L;
-                if (s0 > 1) Thread.sleep(s0);
-                continue;
-            }
-            lastSig = sig;
-
-            // 3) JPEG 编码
-            int ow = work.getWidth();
-            int oh = work.getHeight();
-            byte[] jpeg;
-            java.io.ByteArrayOutputStream baos = new java.io.ByteArrayOutputStream(256 * 1024);
             try {
-                if (!work.compress(Bitmap.CompressFormat.JPEG, quality, baos)) {
-                    if (work != shot) work.recycle();
-                    shot.recycle();
-                    continue;   // 编码失败：跳过该帧，不打断连接
+                // ★ 关键：SurfaceControl.screenshot 返回的是 Config#HARDWARE 位图，
+                //   不支持 getPixel / copyPixelsToBuffer / compress。
+                //   必须先 copy 成 ARGB_8888 软件位图才能做像素访问与编码。
+                //   （旧版 RGBA 路径也是这么做的，所以它没暴露这个问题）
+                if (shot.getConfig() == Bitmap.Config.HARDWARE) {
+                    Bitmap sw = shot.copy(Bitmap.Config.ARGB_8888, false);
+                    if (sw == null) {
+                        log("HARDWARE->ARGB_8888 转换失败（内存不足？），跳过该帧");
+                        shot.recycle();
+                        Thread.sleep(50);
+                        continue;
+                    }
+                    work = sw;
                 }
+
+                // 可选缩放（CPU 侧，换来更小的编码体积）
+                if (scale < 0.999f) {
+                    int nw = Math.max(2, Math.round(work.getWidth() * scale));
+                    int nh = Math.max(2, Math.round(work.getHeight() * scale));
+                    Bitmap scaled = Bitmap.createScaledBitmap(work, nw, nh, false);
+                    if (scaled != null && scaled != work) {
+                        if (work != shot) work.recycle();
+                        work = scaled;
+                    }
+                }
+
+                // 内容变化检测：采样签名相同则跳过编码+发送
+                int sig = sampleSignature(work);
+                if (sentAny && sig == lastSig) {
+                    skipped++;
+                    // 静止帧：不编码不发送，但仍按节流节奏等待，避免空转烧 CPU
+                    long c0 = System.nanoTime() - t0;
+                    long s0 = (frameIntervalNs - c0) / 1_000_000L;
+                    if (s0 > 1) Thread.sleep(s0);
+                    continue;
+                }
+                lastSig = sig;
+
+                // JPEG 编码
+                int ow = work.getWidth();
+                int oh = work.getHeight();
+                java.io.ByteArrayOutputStream baos = new java.io.ByteArrayOutputStream(256 * 1024);
+                if (!work.compress(Bitmap.CompressFormat.JPEG, quality, baos)) {
+                    log("JPEG 编码失败，跳过该帧");
+                    continue;
+                }
+                byte[] jpeg = baos.toByteArray();
+
+                // 首帧落盘一份，便于目视检查 JPEG 画质（adb pull /data/local/tmp/frame_first.jpg）
+                if (seq == 0) {
+                    try {
+                        java.io.FileOutputStream fo = new java.io.FileOutputStream(
+                                "/data/local/tmp/frame_first.jpg", false);
+                        fo.write(jpeg);
+                        fo.flush();
+                        fo.close();
+                        log("首帧已落盘 /data/local/tmp/frame_first.jpg (" + jpeg.length + "B)");
+                    } catch (Throwable ignore) {
+                    }
+                }
+
+                // 发送
+                try {
+                    out.writeInt(MAGIC_JPEG);
+                    out.writeInt(ow);
+                    out.writeInt(oh);
+                    out.writeInt(jpeg.length);
+                    out.write(jpeg, 0, jpeg.length);
+                    out.flush();
+                } catch (Throwable io) {
+                    log("输出断开，退出会话 (" + io.getMessage() + ")");
+                    return;
+                }
+                sentAny = true;
+                seq++;
+                statFrames++;
+                statBytes += jpeg.length;
+                long statCost = System.nanoTime() - statStart;
+                if (statCost >= 5_000_000_000L) {
+                    log("实测帧率=" + String.format(java.util.Locale.US, "%.1f", statFrames * 1e9 / statCost)
+                            + "fps (seq=" + seq + ", jpeg=" + (statFrames > 0 ? statBytes / statFrames : 0)
+                            + "B/frame, 跳过静止帧=" + skipped + ")");
+                    statStart = System.nanoTime();
+                    statFrames = 0;
+                    statBytes = 0;
+                    skipped = 0;
+                }
+            } catch (Throwable t) {
+                // 单帧异常不再打断整个会话（HARDWARE 位图那类问题就是这样暴露的）
+                log("单帧处理异常（已跳过继续）: " + t);
             } finally {
                 if (work != shot) work.recycle();
                 shot.recycle();
-            }
-            jpeg = baos.toByteArray();
-
-            // 首帧落盘一份，便于目视检查 JPEG 画质：
-            //   adb pull /data/local/tmp/frame_first.jpg
-            // 投影通道在 adb 模式下开不了（App 看不到画面），所以用这个办法评估画质。
-            if (seq == 0) {
-                try {
-                    java.io.FileOutputStream fo = new java.io.FileOutputStream(
-                            "/data/local/tmp/frame_first.jpg", false);
-                    fo.write(jpeg);
-                    fo.flush();
-                    fo.close();
-                    log("首帧已落盘 /data/local/tmp/frame_first.jpg (" + jpeg.length + "B)");
-                } catch (Throwable ignore) {
-                }
-            }
-
-            // 4) 发送
-            try {
-                out.writeInt(MAGIC_JPEG);
-                out.writeInt(ow);
-                out.writeInt(oh);
-                out.writeInt(jpeg.length);
-                out.write(jpeg, 0, jpeg.length);
-                out.flush();
-            } catch (Throwable io) {
-                log("输出断开，退出会话 (" + io.getMessage() + ")");
-                return;
-            }
-            sentAny = true;
-            seq++;
-            statFrames++;
-            statBytes += jpeg.length;
-            long statCost = System.nanoTime() - statStart;
-            if (statCost >= 5_000_000_000L) {
-                log("实测帧率=" + String.format(java.util.Locale.US, "%.1f", statFrames * 1e9 / statCost)
-                        + "fps (seq=" + seq + ", jpeg=" + (statFrames > 0 ? statBytes / statFrames : 0)
-                        + "B/frame, 跳过静止帧=" + skipped + ")");
-                statStart = System.nanoTime();
-                statFrames = 0;
-                statBytes = 0;
-                skipped = 0;
             }
 
             long cost = System.nanoTime() - t0;
@@ -464,10 +480,12 @@ public final class CaptureServer {
         }
     }
 
-    /** 日志同时落盘的句柄（每次进程启动时截断重建）。 */
+    /**
+     * 日志同时落盘的句柄（每次进程启动时截断重建）。
+     * 文件名刻意区别于竞品的 capdaemon.log，避免互相覆盖。
+     */
     private static java.io.OutputStream sLogFile;
-    /** 落盘路径：便于在没有 logcat 的场景下排查（例如验证 JPEG 传输效果）。 */
-    private static final String LOG_PATH = "/data/local/tmp/capdaemon.log";
+    private static final String LOG_PATH = "/data/local/tmp/clustermirror_cap.log";
 
     private static void log(String msg) {
         String line = "[CaptureServer] " + msg;
@@ -478,7 +496,14 @@ public final class CaptureServer {
                 // 注意：以覆盖方式打开 —— 每次进程（重新）启动都从干净日志开始。
                 sLogFile = new java.io.FileOutputStream(LOG_PATH, false);
             }
-            sLogFile.write((line + "\n").getBytes("UTF-8"));
+            // 用 GBK 写：Windows 控制台默认 936，UTF-8 会显示成乱码
+            byte[] bytes;
+            try {
+                bytes = (line + "\n").getBytes("GBK");
+            } catch (Throwable u) {
+                bytes = (line + "\n").getBytes("UTF-8");
+            }
+            sLogFile.write(bytes);
             sLogFile.flush();
         } catch (Throwable ignore) {
             // 落盘失败不影响推流

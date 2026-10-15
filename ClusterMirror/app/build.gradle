@@ -10,8 +10,8 @@ android {
         applicationId "com.driver.clustermirror.rs"
         minSdk 26
         targetSdk 36
-        versionCode 25
-        versionName "1.33-jpeg"
+        versionCode 26
+        versionName "1.34-jpeg"
     }
 
     buildTypes {

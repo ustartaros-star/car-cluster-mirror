@@ -1,0 +1,1 @@
+root          4974     1   21364   2104 poll_schedule_timeout 4af4d8 S adbd
