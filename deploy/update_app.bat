@@ -1,14 +1,16 @@
 @echo off
 chcp 936 >nul
 setlocal
-title ClusterMirror - 热更新（JPEG 版，不重启车机）
+title ClusterMirror - 热更新 + 传输层验证（JPEG 版）
 
 rem ============================================================
-rem  用途：把新 APK 更新到车机（priv-app + 数据区），并重启守护进程。
-rem        不需要重启车机。
+rem  用途：把新 APK 更新到车机（priv-app + 数据区）并重启守护进程，
+rem        然后引导你完成【传输层】验证。全程不需要重启车机。
 rem
-rem  流程：检查设备 -> 推送 -> adb root -> 执行 update_app.sh
-rem        -> 打印守护进程日志（含 JPEG 每帧字节数）-> 提示验证步骤
+rem  重要前提：投影通道在 adb 模式下开不了，所以 adb 模式下点开始投屏
+rem            不会有画面。因此验证分两层：
+rem              传输层（格式/字节数/帧率）-> adb 模式即可
+rem              显示层（画面是否正常）    -> 必须 U 盘模式
 rem
 rem  用法：update_app.bat                        （默认 v1.33-jpeg）
 rem        update_app.bat "D:\别的版本.apk"
@@ -25,7 +27,7 @@ set "PKG=com.driver.clustermirror.rs"
 set "TMPF=%TEMP%\cm_upd"
 
 echo ============================================================
-echo   ClusterMirror 热更新（JPEG 版）
+echo   ClusterMirror 热更新 + 传输层验证（JPEG 版）
 echo ============================================================
 echo.
 
@@ -60,14 +62,14 @@ if %N% GTR 1 (
   set "ADB=adb -s %SERIAL%"
 )
 
-echo [1/4] 推送文件 ...
+echo [1/5] 推送文件 ...
 %ADB% push "%APK%" /data/local/tmp/ClusterMirrorRS.apk
 if errorlevel 1 goto PUSH_FAIL
 %ADB% push "%SH%" /data/local/tmp/update_app.sh
 if errorlevel 1 goto PUSH_FAIL
 echo.
 
-echo [2/4] 获取 root ...
+echo [2/5] 获取 root ...
 %ADB% root > "%TMPF%\root.txt" 2>&1
 %ADB% wait-for-device >nul 2>nul
 ping 127.0.0.1 -n 3 >nul
@@ -78,34 +80,64 @@ if errorlevel 1 goto MANUAL
 echo   [OK] 已获得 root
 echo.
 
-echo [3/4] 执行热更新 ...
+echo [3/5] 执行热更新（替换 priv-app APK + 数据区安装 + 重启守护进程）...
 %ADB% remount >nul 2>&1
 ping 127.0.0.1 -n 2 >nul
 echo %PWD_TXT%| %ADB% shell "sh /data/local/tmp/update_app.sh"
 echo.
 
-echo [4/4] 守护进程日志（JPEG 统计）...
+echo [4/5] 等待你操作：让 App 连上守护进程拉一段帧
+echo ============================================================
+echo   请在车机上做这两件事：
+echo     1) 打开「仪表盘投屏RS」
+echo     2) 点【开始投屏】，然后等 15 秒左右
+echo.
+echo   注意：adb 模式下投影通道开不了，所以【不会有画面】，
+echo         这是正常的，不是故障。这一步只是让 App 连上守护进程、
+echo         产生一段帧流，好让守护进程把统计写进日志。
+echo ============================================================
+echo.
+pause
+
+echo.
+echo [5/5] 采集传输统计 ...
 echo %PWD_TXT%| %ADB% shell "cat /data/local/tmp/capdaemon.log" 2>nul > "%TMPF%\daemon.log"
+echo ---- 守护进程日志 ----
 type "%TMPF%\daemon.log"
+echo ----------------------
+echo.
+echo 拉取首帧用于检查画质 ...
+%ADB% pull /data/local/tmp/frame_first.jpg "%TMPF%\frame_first.jpg" 2>nul
+if exist "%TMPF%\frame_first.jpg" (
+  echo   已保存： %TMPF%\frame_first.jpg   双击可打开看画质
+) else (
+  echo   未取到首帧（可能 App 还没连上守护进程，或守护进程是旧版）
+)
 echo.
 
 echo ============================================================
-echo   接下来这样验证（三步）
+echo   传输层验证结果见上。判断标准：
 echo ============================================================
-echo   A) 现在车机还在 adb 模式，先在【adb 模式下】打开 App 点「开始投屏」
-echo      预期：仪表盘出画面，且比旧版更跟手
+echo   [OK] 成功：日志里有这两行
+echo          [CaptureServer] 开始推流：JPEG quality=80 scale=1.0
+echo          [CaptureServer] 实测帧率=x.x fps (seq=.., jpeg=..B/frame, 跳过静止帧=..)
+echo        其中 jpeg=..B/frame 就是每帧实际字节数。
+echo        （旧版裸 RGBA 固定 5,529,600 字节/帧）
 echo.
-echo   B) 拔掉数据线，车机切【U 盘模式】，再点一次「开始投屏」
-echo      预期：仍然出画面（守护进程是常驻的，切模式不影响）
-echo      ---- 这一步是这次验证的重点 ----
+echo   [X] 失败：日志里出现 "回退 RGBA 裸帧"，或压根没有 "开始推流：JPEG"
+echo        说明守护进程没更新成功，把上面的日志发我。
 echo.
-echo   C) 把车机切回 adb 模式，再双击一次本脚本
-echo      看日志里的这两行（关键指标）：
-echo        [CaptureServer] 开始推流：JPEG quality=80 scale=1.0
-echo        [CaptureServer] 实测帧率=x.x fps (seq=.., jpeg=..B/frame, 跳过静止帧=..)
-echo      jpeg=..B/frame 就是每帧实际字节数（旧版裸 RGBA 是 5.53MB/帧）
-echo.
-echo   日志已存到： %TMPF%\daemon.log
+echo ============================================================
+echo   接下来做【显示层】验证（这次真正的重点）
+echo ============================================================
+echo     1) 拔掉数据线，车机切【U 盘模式】
+echo     2) 打开 App，点【开始投屏】
+echo     3) 预期：画面正常，且拖动/滑动比旧版跟手
+echo     4) 顺便确认：切回 adb 模式后
+echo          adb shell getprop init.svc.clustermirror   仍是 running
+echo        （即守护进程没被切模式杀掉，这关系到后续方案选型）
+echo     5) 想看 U 盘模式那段的统计，切回 adb 后重跑一次本脚本即可
+echo ============================================================
 echo.
 pause
 goto :EOF

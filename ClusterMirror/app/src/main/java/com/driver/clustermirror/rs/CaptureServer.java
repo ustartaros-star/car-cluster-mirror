@@ -286,6 +286,21 @@ public final class CaptureServer {
             }
             jpeg = baos.toByteArray();
 
+            // 首帧落盘一份，便于目视检查 JPEG 画质：
+            //   adb pull /data/local/tmp/frame_first.jpg
+            // 投影通道在 adb 模式下开不了（App 看不到画面），所以用这个办法评估画质。
+            if (seq == 0) {
+                try {
+                    java.io.FileOutputStream fo = new java.io.FileOutputStream(
+                            "/data/local/tmp/frame_first.jpg", false);
+                    fo.write(jpeg);
+                    fo.flush();
+                    fo.close();
+                    log("首帧已落盘 /data/local/tmp/frame_first.jpg (" + jpeg.length + "B)");
+                } catch (Throwable ignore) {
+                }
+            }
+
             // 4) 发送
             try {
                 out.writeInt(MAGIC_JPEG);
