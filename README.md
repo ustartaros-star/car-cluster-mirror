@@ -41,6 +41,7 @@
 | 实际能出图的（只有两条） | `root_socket`（守护进程 socket；**「自动」和「Root 帧流」是同一段代码**，`MainActivity:250`）<br>`root_capture`（`su` + `screencap` 循环）。实测 **10~14 fps**，瓶颈在采集侧 |
 | 另一发现 | 车机上两个同名包并存：`/data/app` v1.35，`/system/priv-app` 里那份**一直是 1.27** —— 热更新从没写进过 priv-app。排查：`deploy\check_dup_pkg.bat` |
 | **★ 新车最小安装** | **只做一步：`adb install` 一个 APK。** priv-app / 白名单 / init.aee.rc / 重启，**全部砍掉**<br>→ 见 [`docs/新车最小代价安装方案.md`](docs/新车最小代价安装方案.md)，一键脚本 `deploy\install_min.bat` |
+| 想干净验证新版本 | 先彻底清除到"从没装过"：`deploy\uninstall_all.bat`（选 1 只检查 → 选 3 执行+重启）<br>→ 见 [`docs/彻底清除与干净重装.md`](docs/彻底清除与干净重装.md) |
 | 你要做的事 | 先做一次 5 分钟验证（方案文档第六节：停掉守护进程 → 选「Root 帧流」→ 看能否 su 拉助手出图） |
 | 为什么这么改 | [`docs/本轮实车结论与下一步.md`](docs/本轮实车结论与下一步.md) · [`docs/实车验证清单.md`](docs/实车验证清单.md) |
 
@@ -63,6 +64,9 @@ ClusterMirror/            Android 工程（纯 Java，无 NDK）
 
 deploy/                   部署与安装
   ├─ install_min.bat        ★★ 新车最小安装（v1.36 新增）：只装 APK，不碰 /system、不重启
+  ├─ uninstall_all.bat/.sh  ★★ 彻底清除（v1.36 新增）：恢复到"从没装过"，用于干净验证新版本
+  │                            清 init.aee.rc 里的服务定义 / priv-app / 白名单 / 数据区包 /
+  │                            应用数据 / 外部数据 / tmp 遗留；带备份 + 5 项校验
   ├─ 全新车完整安装教程.txt   ★ 从零装到一辆新车的完整流程（含边界情况、回滚）
   ├─ install.bat            Windows 一键安装（自动 push → 安装 → 校验）
   ├─ install_new_car.sh     车机端一键安装脚本（真正干活的）
