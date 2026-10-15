@@ -66,6 +66,14 @@ echo.
 echo 直接回车 = 使用默认： %DEFAPK%
 set /p APK=请粘贴 APK 完整路径后回车：
 if not defined APK set "APK=%DEFAPK%"
+if not exist "%APK%" (
+  echo   [注意] 默认 APK 不存在，自动改用 ClusterMirror 目录里最新的一个 ...
+  for /f "delims=" %%A in ('dir /b /o-n "%APKDIR%\*.apk" 2^>nul') do (
+    if not defined NEWEST set "NEWEST=%APKDIR%\%%A"
+  )
+  if defined NEWEST set "APK=!NEWEST!"
+  if defined NEWEST echo   改用: !NEWEST!
+)
 
 :HAVE_APK
 echo.
