@@ -224,17 +224,10 @@ public class MainActivity extends Activity {
         // 普通安装先申请媒体投影授权，direct(priv-app) 直接启动服务。
         String engine = AppPrefs.getEngine(this);
 
-        // ---- T2 测试版（2026-10-14）：direct（直连镜像）优先，不再默认走 root 守护进程 ----
-        // 服务内会先试"安全虚拟显示(FLAG_SECURE)"，5 秒无帧自动回退普通模式。
-        if (AppPrefs.hasCapturePermission(this)
-                && ("direct".equals(engine) || "auto".equals(engine))) {
-            MirrorService.start(this, "direct", 0, null);
-            return;
-        }
-
-        // 显式选择 root 守护进程帧流时才走它（T2 测试版保留，仅作降级手段）。
+        // Root 守护进程帧流引擎（首选，v1.33 起走 JPEG 传输，体积远小于裸 RGBA）：
+        // init.rc 开机启动守护进程，App 连本地 socket 收帧，全程免 su 免密码免授权。
         // 服务内会按 socket→root_stream→root_capture→direct 顺序自动降级。
-        if ("root_stream".equals(engine)) {
+        if ("root_stream".equals(engine) || "auto".equals(engine)) {
             MirrorService.start(this, "root_socket", 0, null);
             return;
         }
@@ -242,6 +235,13 @@ public class MainActivity extends Activity {
         // Root 截屏引擎（验证级低帧率）：无需授权，su 循环 screencap。
         if ("root_capture".equals(engine)) {
             MirrorService.start(this, "root_capture", 0, null);
+            return;
+        }
+
+        // 直连镜像：显式选择，或（普通安装无特权权限时）改走媒体投影。
+        // 选「直连镜像」也会先试"安全虚拟显示(T2)"，5 秒无帧自动回退普通 AUTO_MIRROR。
+        if (AppPrefs.hasCapturePermission(this) && "direct".equals(engine)) {
+            MirrorService.start(this, "direct", 0, null);
             return;
         }
 

@@ -46,6 +46,13 @@ public final class CaptureServer {
     private static final int MAX_NULL_FRAMES = 90;
     /** 硬编码不可用时回退 RGBA 裸帧。 */
     private static final int MAGIC_RGBA = 0x434D4652; // "CMFR"
+    /** JPEG 帧（默认格式）：缩放+压缩后体积比裸 RGBA 小 1~2 个数量级。 */
+    private static final int MAGIC_JPEG = 0x4A504547; // "JPEG"
+
+    /** JPEG 质量（1~100）。命令行参数可覆盖。 */
+    private static final int DEFAULT_JPEG_QUALITY = 80;
+    /** 缩放比例（1.0 = 不缩放）。<1 体积更小但清晰度下降，命令行参数可覆盖。 */
+    private static final float DEFAULT_SCALE = 1.0f;
 
     private static final String MIME_AVC = MediaFormat.MIMETYPE_VIDEO_AVC;
     private static final int IFRAME_INTERVAL_S = 1;
@@ -62,12 +69,18 @@ public final class CaptureServer {
             int h = args.length > 3 ? parseInt(args[3], 0) : 0;
             int fps = args.length > 4 ? parseInt(args[4], DEFAULT_FPS) : DEFAULT_FPS;
             if (fps <= 0 || fps > 60) fps = DEFAULT_FPS;
+            // 可选：质量 与 缩放百分比（不传则用默认，无需改 init 服务定义）
+            int quality = args.length > 5 ? parseInt(args[5], DEFAULT_JPEG_QUALITY) : DEFAULT_JPEG_QUALITY;
+            int scalePct = args.length > 6 ? parseInt(args[6], 0) : 0;
+            if (quality < 1 || quality > 100) quality = DEFAULT_JPEG_QUALITY;
+            float scale = scalePct > 0 ? scalePct / 100f : DEFAULT_SCALE;
+            if (scale <= 0.05f || scale > 1.0f) scale = DEFAULT_SCALE;
             if (w <= 0 || h <= 0) {
                 int[] size = detectDisplaySize();
                 w = size != null ? size[0] : DEFAULT_W;
                 h = size != null ? size[1] : DEFAULT_H;
             }
-            runSocket(port, w, h, fps);
+            runSocket(port, w, h, fps, quality, scale);
             return;
         }
 
@@ -75,14 +88,20 @@ public final class CaptureServer {
         int h = args.length > 1 ? parseInt(args[1], 0) : 0;
         int fps = args.length > 2 ? parseInt(args[2], DEFAULT_FPS) : DEFAULT_FPS;
         if (fps <= 0 || fps > 60) fps = DEFAULT_FPS;
+        int quality = args.length > 3 ? parseInt(args[3], DEFAULT_JPEG_QUALITY) : DEFAULT_JPEG_QUALITY;
+        int scalePct = args.length > 4 ? parseInt(args[4], 0) : 0;
+        if (quality < 1 || quality > 100) quality = DEFAULT_JPEG_QUALITY;
+        float scale = scalePct > 0 ? scalePct / 100f : DEFAULT_SCALE;
+        if (scale <= 0.05f || scale > 1.0f) scale = DEFAULT_SCALE;
         if (w <= 0 || h <= 0) {
             int[] size = detectDisplaySize();
             w = size != null ? size[0] : DEFAULT_W;
             h = size != null ? size[1] : DEFAULT_H;
         }
-        log("CaptureServer start, target=" + w + "x" + h + " @" + fps + "fps");
+        log("CaptureServer start, target=" + w + "x" + h + " @" + fps + "fps"
+                + " jpegQuality=" + quality + " scale=" + scale);
         try {
-            run(w, h, fps);
+            run(w, h, fps, quality, scale);
         } catch (Throwable t) {
             log("fatal: " + t);
             System.exit(2);
@@ -90,8 +109,9 @@ public final class CaptureServer {
     }
 
     /** socket 模式：监听端口，接受一个客户端连接后开始推帧；断开后继续 accept 下一个。 */
-    private static void runSocket(int port, int w, int h, int fps) {
-        log("CaptureServer socket mode, port=" + port + " target=" + w + "x" + h + " @" + fps + "fps");
+    private static void runSocket(int port, int w, int h, int fps, int quality, float scale) {
+        log("CaptureServer socket mode, port=" + port + " target=" + w + "x" + h + " @" + fps + "fps"
+                + " jpegQuality=" + quality + " scale=" + scale);
         ShotCaptor captor = createCaptor();
         if (captor == null) {
             log("SurfaceControl.screenshot 反射失败（无可用签名）");
@@ -112,7 +132,7 @@ public final class CaptureServer {
                 client = server.accept();
                 log("客户端已连接: " + client.getInetAddress());
                 client.setTcpNoDelay(true);
-                streamFrames(captor, w, h, fps, client.getOutputStream());
+                streamFrames(captor, w, h, fps, quality, scale, client.getOutputStream());
             } catch (Throwable t) {
                 log("会话异常: " + t.getMessage());
             } finally {
@@ -178,30 +198,40 @@ public final class CaptureServer {
         return null;
     }
 
-    /** 抓帧并编码推送。优先 H264 硬编码，失败回退 RGBA 裸帧。 */
+    /** 抓帧并推送。默认走 JPEG（体积比裸 RGBA 小 1~2 个数量级）。 */
     private static void streamFrames(ShotCaptor captor, int w, int h, int fps,
-                                     java.io.OutputStream rawOut) throws Throwable {
-        // 强制禁用 H264：MediaCodec 编码器在 app_process 裸进程（无 Looper/Binder 线程池）
-        // 环境下 createEncoderByType 会卡死在 binder 调用，且卡死线程污染进程 binder 状态，
-        // 连累后续 SurfaceControl.screenshot 也阻塞，导致一帧都出不来。
-        // 先强制走 RGBA 裸帧拿到延迟基线，后续再评估替代编码方案（scrcpy/JPEG/降分辨率）。
-        final boolean H264_DISABLED = true;
-        H264Encoder encoder = H264_DISABLED ? null : H264Encoder.tryCreate(w, h, fps);
-        if (encoder == null) {
-            log("H264 硬编码器不可用，回退 RGBA 裸帧");
-            streamRawFrames(captor, w, h, fps, rawOut);
-            return;
-        }
-        log("H264 硬编码器就绪，开始推流");
+                                     int quality, float scale, java.io.OutputStream rawOut)
+            throws Throwable {
+        // 说明：H264 硬编码在 app_process 裸进程里会卡死 binder（见文件末尾 H264Encoder 注释），
+        // 保持禁用。JPEG 在纯 Java 层即可完成，不需要 MediaCodec，是当前最优的编码方案。
+        streamJpegFrames(captor, w, h, fps, quality, scale, rawOut);
+    }
 
+    /**
+     * JPEG 推流主循环。
+     * 帧格式（大端）：int32 MAGIC_JPEG("JPEG") / int32 宽 / int32 高 / int32 长度 / byte[长度]
+     * 优化点：
+     *   1) 缩放（scale<1）后再编码，像素数与体积同步下降；
+     *   2) 内容签名未变则【跳过编码与发送】—— 车机界面大部分时间是静止的，
+     *      静止时整条链路的开销近似归零（App 侧保留上一帧，无需重复推流）。
+     */
+    private static void streamJpegFrames(ShotCaptor captor, int w, int h, int fps,
+                                         int quality, float scale, java.io.OutputStream rawOut)
+            throws Throwable {
         DataOutputStream out = new DataOutputStream(
                 new BufferedOutputStream(rawOut, 1 << 20));
 
         long frameIntervalNs = 1_000_000_000L / fps;
         int nullFrames = 0;
         int seq = 0;
+        int skipped = 0;
         long statStart = System.nanoTime();
         int statFrames = 0;
+        long statBytes = 0;
+        boolean sentAny = false;
+        int lastSig = 0;
+
+        log("开始推流：JPEG quality=" + quality + " scale=" + scale);
 
         while (true) {
             long t0 = System.nanoTime();
@@ -217,40 +247,100 @@ public final class CaptureServer {
             }
             nullFrames = 0;
 
-            // 编码这一帧，取出 Annex-B 字节（可能一帧输出多个 NAL，合并为一次访问单元）
-            byte[] annexB = encoder.encodeFrame(shot, seq == 0);
-            shot.recycle();
-
-            if (annexB == null || annexB.length == 0) {
-                continue;
+            // 1) 可选缩放（GPU/CPU 一次性完成，后续所有环节都跟着变小）
+            Bitmap work = shot;
+            if (scale < 0.999f) {
+                int nw = Math.max(2, Math.round(shot.getWidth() * scale));
+                int nh = Math.max(2, Math.round(shot.getHeight() * scale));
+                Bitmap scaled = Bitmap.createScaledBitmap(shot, nw, nh, false);
+                if (scaled != null && scaled != shot) work = scaled;
             }
 
+            // 2) 内容变化检测：采样签名相同则跳过编码+发送
+            int sig = sampleSignature(work);
+            if (sentAny && sig == lastSig) {
+                if (work != shot) work.recycle();
+                shot.recycle();
+                skipped++;
+                long c0 = System.nanoTime() - t0;
+                long s0 = (frameIntervalNs - c0) / 1_000_000L;
+                if (s0 > 1) Thread.sleep(s0);
+                continue;
+            }
+            lastSig = sig;
+
+            // 3) JPEG 编码
+            int ow = work.getWidth();
+            int oh = work.getHeight();
+            byte[] jpeg;
+            java.io.ByteArrayOutputStream baos = new java.io.ByteArrayOutputStream(256 * 1024);
             try {
-                out.writeInt(MAGIC);
-                out.writeInt(w);
-                out.writeInt(h);
-                out.writeInt(annexB.length);
-                out.write(annexB, 0, annexB.length);
+                if (!work.compress(Bitmap.CompressFormat.JPEG, quality, baos)) {
+                    if (work != shot) work.recycle();
+                    shot.recycle();
+                    continue;   // 编码失败：跳过该帧，不打断连接
+                }
+            } finally {
+                if (work != shot) work.recycle();
+                shot.recycle();
+            }
+            jpeg = baos.toByteArray();
+
+            // 4) 发送
+            try {
+                out.writeInt(MAGIC_JPEG);
+                out.writeInt(ow);
+                out.writeInt(oh);
+                out.writeInt(jpeg.length);
+                out.write(jpeg, 0, jpeg.length);
                 out.flush();
             } catch (Throwable io) {
                 log("输出断开，退出会话 (" + io.getMessage() + ")");
                 return;
             }
-
+            sentAny = true;
             seq++;
             statFrames++;
+            statBytes += jpeg.length;
             long statCost = System.nanoTime() - statStart;
             if (statCost >= 5_000_000_000L) {
                 log("实测帧率=" + String.format(java.util.Locale.US, "%.1f", statFrames * 1e9 / statCost)
-                        + "fps (seq=" + seq + ", h264=" + annexB.length + "B/frame)");
+                        + "fps (seq=" + seq + ", jpeg=" + (statFrames > 0 ? statBytes / statFrames : 0)
+                        + "B/frame, 跳过静止帧=" + skipped + ")");
                 statStart = System.nanoTime();
                 statFrames = 0;
+                statBytes = 0;
+                skipped = 0;
             }
 
             long cost = System.nanoTime() - t0;
             long sleepMs = (frameIntervalNs - cost) / 1_000_000L;
             if (sleepMs > 1) Thread.sleep(sleepMs);
         }
+    }
+
+    /**
+     * 帧内容签名：稀疏采样若干像素做哈希。
+     * 目的不是"精确判断是否变化"，而是"廉价地识别出静止帧" —— 车机 UI 静止时，
+     * 采样点几乎必然完全相同，可以安全跳过。约 300 次 getPixel，开销在微秒级。
+     */
+    private static int sampleSignature(Bitmap bmp) {
+        int bw = bmp.getWidth();
+        int bh = bmp.getHeight();
+        if (bw <= 0 || bh <= 0) return 0;
+        int h = 1;
+        int cols = 24;
+        int rows = 14;
+        for (int j = 0; j < rows; j++) {
+            int y = (int) ((j + 0.5f) * bh / rows);
+            if (y >= bh) y = bh - 1;
+            for (int i = 0; i < cols; i++) {
+                int x = (int) ((i + 0.5f) * bw / cols);
+                if (x >= bw) x = bw - 1;
+                h = h * 31 + bmp.getPixel(x, y);
+            }
+        }
+        return h;
     }
 
     /** 回退路径：RGBA 裸帧（原 CMFR 格式），保证任何情况下都能出画面。 */
@@ -317,13 +407,13 @@ public final class CaptureServer {
         }
     }
 
-    private static void run(int w, int h, int fps) throws Throwable {
+    private static void run(int w, int h, int fps, int quality, float scale) throws Throwable {
         ShotCaptor captor = createCaptor();
         if (captor == null) {
             log("SurfaceControl.screenshot 反射失败（无可用签名）");
             System.exit(4);
         }
-        streamFrames(captor, w, h, fps, new FileOutputStream(FileDescriptor.out));
+        streamFrames(captor, w, h, fps, quality, scale, new FileOutputStream(FileDescriptor.out));
     }
 
     /** 用 `wm size` 探测主屏物理分辨率。 */
@@ -359,9 +449,25 @@ public final class CaptureServer {
         }
     }
 
+    /** 日志同时落盘的句柄（每次进程启动时截断重建）。 */
+    private static java.io.OutputStream sLogFile;
+    /** 落盘路径：便于在没有 logcat 的场景下排查（例如验证 JPEG 传输效果）。 */
+    private static final String LOG_PATH = "/data/local/tmp/capdaemon.log";
+
     private static void log(String msg) {
-        System.err.println("[CaptureServer] " + msg);
+        String line = "[CaptureServer] " + msg;
+        System.err.println(line);
         System.err.flush();
+        try {
+            if (sLogFile == null) {
+                // 注意：以覆盖方式打开 —— 每次进程（重新）启动都从干净日志开始。
+                sLogFile = new java.io.FileOutputStream(LOG_PATH, false);
+            }
+            sLogFile.write((line + "\n").getBytes("UTF-8"));
+            sLogFile.flush();
+        } catch (Throwable ignore) {
+            // 落盘失败不影响推流
+        }
     }
 
     // ==================================================================

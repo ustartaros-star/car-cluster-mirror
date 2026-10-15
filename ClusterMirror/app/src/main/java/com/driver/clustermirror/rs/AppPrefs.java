@@ -35,15 +35,11 @@ public final class AppPrefs {
 
     /** engine 取值：auto / direct / media_projection */
     public static String getEngine(Context c) {
-        String v = sp(c).getString(KEY_ENGINE, "direct");
-        // ---- T2 测试版临时逻辑（2026-10-14）----
-        // 历史可能存过 root_socket / root_stream / auto（旧版 auto 会走 root 守护进程）。
-        // 本次测试要验证"去守护进程"，故统一按 direct 处理，保证测试条件成立。
-        // T2 验证结束后（无论成败）应把这段删掉、恢复成原样。
-        if (v == null || "root_socket".equals(v) || "root_stream".equals(v) || "auto".equals(v)) {
-            return "direct";
-        }
-        return v;
+        // 说明：v1.32-t2 期间这里曾把 root_socket/root_stream/auto 强制归为 direct，
+        // 以验证"安全虚拟显示"。自 v1.33（JPEG 版）起恢复为"尊重用户选择"，
+        // 默认 auto 仍走守护进程（JPEG 由守护进程提供）。
+        // 想复测 T2，在界面上手动选「直连镜像」即可。
+        return sp(c).getString(KEY_ENGINE, "auto");
     }
 
     public static void setEngine(Context c, String engine) {

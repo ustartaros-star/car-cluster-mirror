@@ -457,19 +457,9 @@ public class MirrorService extends Service {
     private void startEngine() {
         DiagnosticLog.append("选择引擎，请求=" + mRequestedEngine);
 
-        // ---- T2 测试版（2026-10-14）：direct（直连镜像）优先，auto 不再默认走 root 守护进程 ----
-        // 目的：验证"无守护进程"方案能否成立。direct 尝试顺序：
-        //   安全虚拟显示(FLAG_SECURE) → 5 秒无帧自动回退 → 普通 AUTO_MIRROR。
-        boolean wantDirect = "direct".equals(mRequestedEngine)
-                || ("auto".equals(mRequestedEngine) && AppPrefs.hasCapturePermission(this));
-        if (wantDirect) {
-            if (tryStartDirect()) return;
-            DiagnosticLog.append("直连镜像不可用，降级 root 守护进程");
-            Log.w(TAG, "direct engine failed, falling back to root daemon");
-        }
-
-        // 降级：root 守护进程帧流（init.rc 开机启动，App 连本地 socket，免 su 免密码）。
-        // 这是绕开 FLAG_SECURE 的可靠路线（SurfaceControl.screenshot 走 SurfaceFlinger 内部）。
+        // 首选：root 守护进程帧流（init.rc 开机启动，App 连本地 socket，免 su 免密码）。
+        // v1.33 起守护进程改用 JPEG 传输（体积远小于裸 RGBA）。
+        // auto 与显式 root_socket 都优先走它；失败回调自动降级。
         boolean wantSocket = "root_socket".equals(mRequestedEngine)
                 || "auto".equals(mRequestedEngine)
                 || "root_stream".equals(mRequestedEngine);
@@ -479,6 +469,15 @@ public class MirrorService extends Service {
             if (tryStartRootStream()) return;
             DiagnosticLog.append("root 帧流不可用，尝试降级 screencap 循环");
             if (tryStartRootCapture()) return;
+        }
+
+        // 直连镜像（引擎A）：显式选择，或 auto 且持有 CAPTURE_VIDEO_OUTPUT 时作为兜底。
+        // T2 能力（安全虚拟显示）在 tryStartDirect 内，会先试 FLAG_SECURE 再回退。
+        boolean wantDirect = "direct".equals(mRequestedEngine)
+                || ("auto".equals(mRequestedEngine) && AppPrefs.hasCapturePermission(this));
+        if (wantDirect) {
+            if (tryStartDirect()) return;
+            Log.w(TAG, "direct engine failed, falling back if projection available");
         }
         // root 截屏引擎（验证级，2~5fps）：不依赖 MediaProjection（被本车机 ROM 屏蔽为黑帧）。
         boolean wantRoot = "root_capture".equals(mRequestedEngine);
