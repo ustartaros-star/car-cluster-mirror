@@ -45,6 +45,7 @@ deploy/                   部署与安装
   ├─ install_new_car.sh     车机端一键安装脚本（真正干活的）
   ├─ update_app.bat / update_app.sh  ★ 热更新（换 APK + 重启守护进程，不重启车机；bat 为单文件版）
   ├─ recon.bat              ★ 环境侦察（adb 模式下一次性采集所有关键环境信息，单文件）
+  ├─ test_mp.bat            ★ 媒体投影(MediaProjection)可用性一键测试（单文件）
   ├─ diag_daemon.sh         守护进程状态诊断
   ├─ fix_daemon_autostart.sh 老车自启修复（仅旧版安装需要）
   ├─ head.txt / 守护进程自启修复说明.txt
