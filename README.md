@@ -36,13 +36,13 @@
 | 项 | 状态 |
 |---|---|
 | 当前版本 | **v1.36-vprobe**（versionCode 28，md5 `e29dbe73a04abe7861983b2f084bf5e6`） |
-| 本轮实车定案（★） | **两个虚拟显示引擎（直连镜像 / 媒体投影）拿到的帧都是「纯黑」** —— 有帧，但内容全黑（`平均亮度=0 黑色占比=100%`）。<br>真机上只有 **自动 / root帧流 / root截屏** 能出图，而**这三个都不是虚拟显示**（走 `SurfaceControl.screenshot` 反射） |
-| ⚠️ 已作废的旧结论 | 上一轮写过的「直连镜像有图 → 普通 AUTO_MIRROR 可用」**是错的，已撤回**（详见 `docs/本轮实车结论与下一步.md` 第〇节） |
-| 另一发现（重要） | 车机上**两个同名包并存**：`/data/app` 是 v1.35，而 **`/system/priv-app` 里那份一直是 1.27** —— 即**热更新从来没写进过 priv-app**（v1.27 之后所有更新只落在 data 区）。`pm path` 返回 data 区那个。<br>排查办法：`deploy\check_dup_pkg.bat`（只读，拉回 priv-app 的 APK 用 aapt2 读真实版本） |
-| 权限定案 | `CAPTURE_SECURE_VIDEO_OUTPUT` 只有 `signature` 级 → **必须平台签名**，debug 签名永远拿不到 → 「安全虚拟显示」正式出局 |
-| 待钉死的唯一问题 | 那个「黑」是 **零填充（从未合成）** 还是 **被抹黑（合成过被 secure 策略抹掉）**（`test_mp.bat` 第 3 轮「虚拟显示取证」回答） |
-| 你要做的事 | 看 [`docs/实车验证清单.md`](docs/实车验证清单.md)（实车操作总清单，唯一权威版） |
-| 为什么这么改 | 看 [`docs/本轮实车结论与下一步.md`](docs/本轮实车结论与下一步.md) |
+| **★ 虚拟显示已定案作废** | 5 种 flag 变体 + 直连镜像(FLAG_SECURE) + 媒体投影，**全部** `alpha0=100% 首像素=0x00000000 判定=整块缓冲全 0（零填充，从未合成）`。<br>→ **与 flag 组合无关，本车拿不到画面。** 换 flag 救不回来 |
+| ⚠️ 已作废的旧结论（两条） | ① 「直连镜像有图 → 普通 AUTO_MIRROR 可用」——错，见上；<br>② 「`CAPTURE_SECURE_VIDEO_OUTPUT` 必须平台签名、拿不到」——**也错**，本轮实测 `granted=true`（本车 ROM 把它给到了 priv-app）。但拿到也没用，虚拟显示照样全黑 |
+| 实际能出图的（只有两条） | `root_socket`（守护进程 socket；**「自动」和「Root 帧流」是同一段代码**，`MainActivity:250`）<br>`root_capture`（`su` + `screencap` 循环）。实测 **10~14 fps**，瓶颈在采集侧 |
+| 另一发现 | 车机上两个同名包并存：`/data/app` v1.35，`/system/priv-app` 里那份**一直是 1.27** —— 热更新从没写进过 priv-app。排查：`deploy\check_dup_pkg.bat` |
+| **★ 新车最小安装** | **只做一步：`adb install` 一个 APK。** priv-app / 白名单 / init.aee.rc / 重启，**全部砍掉**<br>→ 见 [`docs/新车最小代价安装方案.md`](docs/新车最小代价安装方案.md)，一键脚本 `deploy\install_min.bat` |
+| 你要做的事 | 先做一次 5 分钟验证（方案文档第六节：停掉守护进程 → 选「Root 帧流」→ 看能否 su 拉助手出图） |
+| 为什么这么改 | [`docs/本轮实车结论与下一步.md`](docs/本轮实车结论与下一步.md) · [`docs/实车验证清单.md`](docs/实车验证清单.md) |
 
 **最快路径（3 步）**：
 ```
@@ -62,6 +62,7 @@ ClusterMirror/            Android 工程（纯 Java，无 NDK）
   └─ README.md            架构说明 / 双引擎 / 版本演进（先看这个）
 
 deploy/                   部署与安装
+  ├─ install_min.bat        ★★ 新车最小安装（v1.36 新增）：只装 APK，不碰 /system、不重启
   ├─ 全新车完整安装教程.txt   ★ 从零装到一辆新车的完整流程（含边界情况、回滚）
   ├─ install.bat            Windows 一键安装（自动 push → 安装 → 校验）
   ├─ install_new_car.sh     车机端一键安装脚本（真正干活的）
